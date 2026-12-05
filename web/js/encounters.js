@@ -73,15 +73,15 @@ export function cargoValue(state) {
 // stranger any more, they have your drive signature and a hull waiting in the
 // next system. It is what stops running from becoming the safe answer again
 // once the frontier starts taking you seriously.
-// The ceilings are sized against the retirement stake, the same way the stake
-// was sized: a mine-and-haul planner over 40 seeds, using these prices, fuel,
-// hull and encounter rules, spends its first quarter of jumps below 3,000 worth,
-// half of them below 4,000, and only the top tenth above 5,400 — which is the
-// last trip in to a homeworld. They used to break at 2,000/5,000/8,000, so the
-// top band did not open until 2,000 past the point where a captain could already
-// have retired, and the frontier never leaned hardest while the run was richest.
-// The pressure costs about one trip's profit over a run: median tolls 440 → 630
-// CR, final credits 4,100 → 3,600 on the same planner.
+// The ceilings are sized against the retirement stake, the same way the stake is:
+// `tools/balance.mjs` plays every seed with a plain mine-and-haul policy against
+// these prices, fuel and rules. Its runs spend 29% of their jumps below 3,000
+// worth, 35% below 4,000, 31% below 5,400, and the last 5% hunted — so the
+// frontier leans hardest on the final leg instead of after the run is already
+// winnable, which is what the old 2,000/5,000/8,000 ladder did: at a 5,000 stake
+// it never put a single jump in HUNTED. That pressure has a price, and it is
+// measured: the same 40 seeds finish 13 runs here against 20 on the old ladder,
+// with median tolls of 440 CR against 240.
 export const ATTENTION = [
   { id: 'quiet', label: 'QUIET', ceiling: 3000, risk: 0, strength: 0, escape: 0, note: 'nobody out here is looking for you' },
   { id: 'noticed', label: 'NOTICED', ceiling: 4000, risk: 0.05, strength: 0, escape: 0.03, note: 'your transponder is being read at every gate' },

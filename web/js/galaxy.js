@@ -344,14 +344,17 @@ export function raceForSystem(galaxy, system) {
 export const PERMIT_TRUST = 6;
 
 // What it takes to hand the licence back: enough credits that stopping is a
-// choice. Sized by measurement rather than feel: a planner with perfect
-// knowledge of the map, hauling every hold to the best buyer and paying real
-// fuel and hull, funds 8,000 on only 12 of 40 seeds and needs around 21 jumps
-// to do it — 28 seeds run out of ground to work before they get there. At
-// 6,000 the same planner reaches the stake on 26 of 40 seeds in about ten
-// jumps, which is a run, not a grind. Pushing past it is still worth doing:
+// choice. Sized by measurement rather than feel, with the tool that ships in
+// `tools/balance.mjs`: play every seed with a plain mine-and-haul policy against
+// the real prices, fuel, hull and encounters, and see where the map actually
+// runs out of money. At 5,000 it clears the stake on 13 of 40 seeds in a median
+// of seven jumps; at 6,000 only 3 of 40; at 8,000 none of them. A piloted run of
+// frontier-01 held at 6,000 peaked at 5,329 CR and then bled out on the lanes,
+// which is the same story told in one playthrough. A captain who works
+// commissions and buys for resale beats that floor, so the stake is set for the
+// plain hauler rather than the expert one. Pushing past it is still worth doing:
 // the per-seed record keeps the credits you stopped with.
-export const RETIRE_STAKE = 6000;
+export const RETIRE_STAKE = 5000;
 
 export function hasPermit(galaxy, system) {
   if (!system || !system.gated) return true;
