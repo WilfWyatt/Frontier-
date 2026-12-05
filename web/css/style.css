@@ -93,6 +93,49 @@ html, body {
 .stat b.band-watched { color: var(--amber); }
 .stat b.band-hunted { color: var(--red); }
 
+/* The one standing goal, on its own line under the stats so it reads the same
+   in every view. A filled track for how far along, one sentence for the rest. */
+.goal {
+  flex: 1 1 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.goal-label {
+  font-size: 9px;
+  letter-spacing: 0.16em;
+  color: var(--dim);
+  white-space: nowrap;
+}
+
+.goal-track {
+  flex: 0 1 220px;
+  min-width: 80px;
+  height: 4px;
+  background: #14273a;
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.goal-track i {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--cyan);
+  transition: width 0.25s;
+}
+
+.goal-text { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.goal-text b { color: var(--text); font-weight: 500; }
+.goal-pace { color: var(--dim); }
+
+.goal-ready .goal-track i { background: var(--green); }
+.goal-ready .goal-text { color: var(--green); }
+.goal-ready .goal-text b { color: var(--green); }
+
 /* ---------------------------------------------------------------- layout */
 
 main {
@@ -735,6 +778,11 @@ footer {
   .stats { width: 100%; justify-content: space-between; gap: 6px 10px; }
   .stat em { font-size: 8px; letter-spacing: 0.12em; }
   .stat b { font-size: 12px; }
+  .goal { font-size: 10px; gap: 8px; }
+  .goal-track { flex-basis: 90px; }
+  /* The target and the shortfall are the line; the pace estimate is the first
+     thing to go when there is no room for it. */
+  .goal-pace { display: none; }
   .panel { padding: 12px 12px; }
   #map { min-width: 620px; }
   .node-label { font-size: 18px; }
@@ -769,4 +817,7 @@ footer {
   .stat em { font-size: 7.5px; }
   .stat b { font-size: 11px; }
   #map { min-width: 560px; }
+  .goal { font-size: 9.5px; gap: 6px; }
+  .goal-label { font-size: 8px; letter-spacing: 0.1em; }
+  .goal-track { flex-basis: 48px; min-width: 40px; }
 }

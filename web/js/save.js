@@ -11,6 +11,7 @@ export function saveRun(state) {
       v: 1,
       seed: state.galaxy.seed,
       credits: state.credits,
+      startCredits: state.startCredits,
       fuel: state.fuel,
       hull: state.hull,
       hullMax: state.hullMax,

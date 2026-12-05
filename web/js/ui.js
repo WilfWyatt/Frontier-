@@ -72,6 +72,38 @@ export function renderTop(state) {
   }
 }
 
+// The run's one standing goal, visible from the first jump whatever view you
+// are in: what stopping costs, and what is left between you and it. The pace
+// line is the run's own earnings per jump, so it corrects itself if you spend a
+// leg mining instead of trading.
+export function renderGoal(state) {
+  const goal = document.getElementById('goal');
+  const text = document.getElementById('goal-text');
+  const fill = document.getElementById('goal-fill');
+  if (!goal || !text || !fill) return;
+
+  goal.hidden = Boolean(state.retired);
+  if (state.retired) return;
+
+  const credits = state.credits;
+  const ready = credits >= RETIRE_STAKE;
+  const filled = Math.max(0, Math.min(1, credits / RETIRE_STAKE));
+  fill.style.width = `${(filled * 100).toFixed(1)}%`;
+  goal.classList.toggle('goal-ready', ready);
+
+  if (ready) {
+    text.innerHTML = `<b>${amount(credits)} CR</b> — hand the licence back at a permitted homeworld`;
+    return;
+  }
+
+  const short = RETIRE_STAKE - credits;
+  const earned = credits + cargoValue(state) - (state.startCredits ?? credits);
+  const pace = state.jumps > 2 && earned > 0
+    ? ` <span class="goal-pace">· ≈${Math.ceil(short / (earned / state.jumps))} jumps at this pace</span>`
+    : '';
+  text.innerHTML = `<b>${amount(credits)} / ${amount(RETIRE_STAKE)} CR</b> · ${amount(short)} to go${pace}`;
+}
+
 // ---------------------------------------------------------------- chart
 
 export function renderChart(state) {
@@ -541,6 +573,7 @@ export function renderLog(state) {
 
 export function render(state) {
   renderTop(state);
+  renderGoal(state);
   renderChart(state);
   renderDemandBoard(state);
   renderCommissionStrip(state);

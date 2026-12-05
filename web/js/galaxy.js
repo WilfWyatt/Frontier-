@@ -344,10 +344,14 @@ export function raceForSystem(galaxy, system) {
 export const PERMIT_TRUST = 6;
 
 // What it takes to hand the licence back: enough credits that stopping is a
-// choice. Sized against the income a run actually makes — a worked-out relic
-// seam is worth about 2,000, a commission about 750 — so this is five or six
-// good trips, not a grind.
-export const RETIRE_STAKE = 8000;
+// choice. Sized by measurement rather than feel: a planner with perfect
+// knowledge of the map, hauling every hold to the best buyer and paying real
+// fuel and hull, funds 8,000 on only 12 of 40 seeds and needs around 21 jumps
+// to do it — 28 seeds run out of ground to work before they get there. At
+// 6,000 the same planner reaches the stake on 26 of 40 seeds in about ten
+// jumps, which is a run, not a grind. Pushing past it is still worth doing:
+// the per-seed record keeps the credits you stopped with.
+export const RETIRE_STAKE = 6000;
 
 export function hasPermit(galaxy, system) {
   if (!system || !system.gated) return true;

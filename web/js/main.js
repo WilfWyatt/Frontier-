@@ -27,6 +27,7 @@ const state = {
   selectedId: null,
   currentId: null,
   credits: START_CREDITS,
+  startCredits: START_CREDITS,
   fuel: FUEL_MAX,
   hull: HULL_MAX,
   hullMax: HULL_MAX,
@@ -100,6 +101,7 @@ function newGalaxy(seed) {
   state.galaxy = generateGalaxy(seed);
   state.view = 'chart';
   state.credits = START_CREDITS;
+  state.startCredits = START_CREDITS;
   state.fuel = FUEL_MAX;
   state.hull = HULL_MAX;
   state.cargo = {};
@@ -555,6 +557,7 @@ function resume(run) {
   state.galaxy = run.galaxy;
   state.seed = run.seed;
   state.credits = run.credits;
+  state.startCredits = run.startCredits || START_CREDITS;
   state.fuel = run.fuel;
   state.hull = run.hull;
   state.hullMax = run.hullMax;
