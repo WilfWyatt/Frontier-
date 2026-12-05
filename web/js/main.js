@@ -3,7 +3,7 @@
 
 import { GOOD_BY_ID } from './data.js';
 import { breakForIt, maybeAmbush, openFire, payOff } from './encounters.js';
-import { generateGalaxy, raceForSystem } from './galaxy.js';
+import { generateGalaxy, hasPermit, raceForSystem } from './galaxy.js';
 import { cargoFree, portrait, trade } from './market.js';
 import { render } from './ui.js';
 
@@ -34,6 +34,7 @@ const state = {
   seq: 0,
   jumps: 0,
   encounter: null,
+  commission: null,
 };
 
 state.current = () => state.galaxy.systems.find((s) => s.id === state.currentId);
@@ -80,6 +81,7 @@ function newGalaxy(seed) {
   state.seq = 0;
   state.jumps = 0;
   state.encounter = null;
+  state.commission = null;
 
   const systems = state.galaxy.systems;
   const start = systems.find((s) => s.raceId === 'drift' && s.station)
@@ -121,6 +123,7 @@ function jump(id) {
   state.selectedId = to.id;
   state.view = 'chart';
   state.jumps += 1;
+  lapseCommission();
 
   if (!to.visited) {
     to.visited = true;
@@ -180,8 +183,16 @@ function chart() {
   revealLeftPane();
 }
 
+// Capital worlds are shut until the race trusts you enough to let you down.
+function clearedForLandfall(system) {
+  if (hasPermit(state.galaxy, system)) return true;
+  fail(`${system.raceName} has not cleared you for landfall.`);
+  return false;
+}
+
 function scan(planetId) {
   const system = state.current();
+  if (!clearedForLandfall(system)) return;
   const planet = system.planets.find((p) => p.id === planetId);
   if (!planet || planet.scanned) return;
   planet.scanned = true;
@@ -194,6 +205,7 @@ function scan(planetId) {
 
 function sweep() {
   const system = state.current();
+  if (!clearedForLandfall(system)) return;
   const fresh = system.planets.filter((p) => !p.scanned);
   if (!fresh.length) return fail('Every body in this system is already surveyed.');
   for (const planet of fresh) planet.scanned = true;
@@ -203,6 +215,7 @@ function sweep() {
 
 function mine(planetId, goodId) {
   const system = state.current();
+  if (!clearedForLandfall(system)) return;
   const planet = system.planets.find((p) => p.id === planetId);
   if (!planet || !planet.scanned) return fail('No survey data for that body.');
   if (!planet.landable) return fail(`${planet.name} has no surface to put a lander on.`);
@@ -256,7 +269,8 @@ function sell(goodId, qty) {
   let note = '';
   let tone = 'info';
   if (race && race.needs === goodId) {
-    race.trust += 1;
+    // Volume is what they remember, not the number of times you docked.
+    race.trust += Math.min(4, Math.max(1, Math.round(report.units / 4)));
     note = ` ${race.short} will remember that.`;
     tone = 'good';
   } else if (race && race.surplus === goodId) {
@@ -343,6 +357,57 @@ function distress() {
   render(state);
 }
 
+// ---------------------------------------------------------------- commission
+
+// The clock is jumps, not seconds: a commission is a route, not a wait.
+function lapseCommission() {
+  const comm = state.commission;
+  if (!comm || state.jumps <= comm.due) return;
+  comm.status = 'lapsed';
+  state.commission = null;
+  const station = state.galaxy.systems.find((s) => s.id === comm.stationId);
+  const race = station ? raceForSystem(state.galaxy, station) : null;
+  if (race) race.trust = Math.max(0, race.trust - 1);
+  log(`The commission at ${comm.stationName} lapsed. ${comm.qty} ${GOOD_BY_ID[comm.goodId].name} never arrived.`, 'bad');
+}
+
+function acceptCommission() {
+  const system = state.current();
+  const comm = system.commission;
+  if (!comm || comm.status !== 'posted') return fail('Nothing on this board to take.');
+  if (state.commission) return fail('Finish the commission you already have.');
+
+  comm.status = 'active';
+  comm.due = state.jumps + comm.window;
+  comm.stationId = system.id;
+  comm.stationName = system.name;
+  state.commission = comm;
+  log(`Commission taken: ${comm.qty} ${GOOD_BY_ID[comm.goodId].name} to ${system.name} inside ${comm.window} jumps.`, 'good');
+  render(state);
+}
+
+function deliverCommission() {
+  const system = state.current();
+  const comm = state.commission;
+  if (!comm) return fail('No commission active.');
+  if (comm.stationId !== system.id) return fail(`The board that posted it is at ${comm.stationName}.`);
+
+  const good = GOOD_BY_ID[comm.goodId];
+  const held = state.cargo[comm.goodId] || 0;
+  if (held < comm.qty) return fail(`The board wants ${comm.qty} ${good.name}; you have ${held}.`);
+
+  state.cargo[comm.goodId] = held - comm.qty;
+  if (state.cargo[comm.goodId] === 0) delete state.cargo[comm.goodId];
+  state.credits += comm.reward;
+  comm.status = 'paid';
+  state.commission = null;
+
+  const race = raceForSystem(state.galaxy, system);
+  if (race) race.trust += 2;
+  log(`Commission met. ${comm.reward} CR from ${system.raceName}, and they will remember it.`, 'good');
+  render(state);
+}
+
 function regenerate() {
   const input = document.getElementById('seed-input');
   const raw = (input && input.value.trim()) || DEFAULT_SEED;
@@ -373,6 +438,8 @@ function activate(element) {
     case 'refuel': refuel(); break;
     case 'repair': repair(); break;
     case 'distress': distress(); break;
+    case 'accept': acceptCommission(); break;
+    case 'deliver': deliverCommission(); break;
     case 'pay': resolveEncounter(payOff); break;
     case 'fight': resolveEncounter(openFire); break;
     case 'run': resolveEncounter(breakForIt); break;

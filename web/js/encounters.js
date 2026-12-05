@@ -56,7 +56,11 @@ export function maybeAmbush(state, galaxy, from, to) {
   if (!chance(rng, risk)) return null;
 
   const kesh = to.raceId === 'kesh' || from.raceId === 'kesh';
-  const strength = randInt(rng, 1, 3) + (cargoValue(state) > 1500 ? 1 : 0);
+  const value = cargoValue(state);
+  const strength = randInt(rng, 1, 3) + (value > 1500 ? 1 : 0);
+  // A patrol is a shakedown, not a parking fee: the toll is priced off what
+  // they can see in your hold, so a rich hull cannot buy its way past cheaply.
+  const toll = 90 + strength * 50 + Math.round(value * 0.15);
 
   return {
     key,
@@ -65,7 +69,7 @@ export function maybeAmbush(state, galaxy, from, to) {
     name: kesh ? 'Kesh outriders' : 'Raiders',
     strength,
     line: pick(rng, kesh ? PATROL_LINES : RAIDER_LINES),
-    demand: kesh ? { credits: 120 + strength * 60 } : extortion(state, strength),
+    demand: kesh ? { credits: toll } : extortion(state, strength),
   };
 }
 
@@ -85,6 +89,29 @@ function holdLoss(state) {
     : null;
 }
 
+// A failed run is a grapple, not a mauling: a light grab from the same hold.
+function grabLoss(state) {
+  const best = GOODS.filter((g) => (state.cargo[g.id] || 0) > 0).sort((a, b) => b.base - a.base)[0];
+  return best
+    ? { good: best, qty: Math.min(3, Math.ceil(cargoUnits(state) / 3), state.cargo[best.id]) }
+    : null;
+}
+
+// Running is the cheap option only while you are light. A loaded hold takes
+// longer to spool up, so the escape is a bet: it costs fuel either way, and
+// being caught costs more hull and part of the cargo that slowed you down.
+function escapeChance(state, enc) {
+  const p = 0.88 - enc.strength * 0.09 - cargoUnits(state) * 0.022 + state.hull / 600;
+  return Math.max(0.2, Math.min(0.92, p));
+}
+
+function escapeLabel(state, enc) {
+  const p = escapeChance(state, enc);
+  if (p > 0.72) return 'you will outrun them';
+  if (p > 0.48) return 'even odds at the burn';
+  return 'they will catch you';
+}
+
 // Every number the player is shown, and the same numbers the resolution uses,
 // so the card can never promise something the fight does not do.
 export function terms(state, enc) {
@@ -100,6 +127,9 @@ export function terms(state, enc) {
     lossHull: 10 + enc.strength * 4,
     runFuel: 8 + enc.strength * 2,
     runHull: 2 + enc.strength,
+    escape: escapeLabel(state, enc),
+    failHull: 8 + enc.strength * 3,
+    grab: grabLoss(state),
   };
 }
 
@@ -159,7 +189,17 @@ export function openFire(state, enc) {
 
 export function breakForIt(state, enc) {
   const t = terms(state, enc);
+  const rng = makeRng(`${enc.seed}|${enc.key}|run`);
+  const clear = rng() < escapeChance(state, enc);
   state.fuel = Math.max(0, state.fuel - t.runFuel);
-  state.hull = Math.max(1, state.hull - t.runHull);
-  return { tone: 'info', text: `You burn clear: ${t.runFuel} fuel, ${t.runHull} hull from the parting shot.` };
+
+  if (clear) {
+    state.hull = Math.max(1, state.hull - t.runHull);
+    return { tone: 'info', text: `You burn clear: ${t.runFuel} fuel, ${t.runHull} hull from the parting shot.` };
+  }
+
+  state.hull = Math.max(1, state.hull - t.failHull);
+  const taken = t.grab ? takeCargo(state, t.grab.good.id, t.grab.qty) : 0;
+  const stolen = taken ? `, and ${taken} ${t.grab.good.name} dragged out of the hold` : '';
+  return { tone: 'bad', text: `They catch you before the drive spools: ${t.runFuel} fuel, ${t.failHull} hull${stolen}.` };
 }

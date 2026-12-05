@@ -4,6 +4,7 @@
 import { chance, makeRng, pick, randInt, range, shuffle } from './rng.js';
 import {
   FRONTIER_SYLLABLES,
+  GOOD_BY_ID,
   GOODS,
   PLANET_TYPES,
   RACES,
@@ -149,7 +150,7 @@ function buildLanes(points) {
 
 // ---------------------------------------------------------------- planets
 
-function makePlanet(rng, systemName, index, bias) {
+function makePlanet(rng, systemName, index, bias, homeworld) {
   let pool = PLANET_TYPES;
   if (bias && index === 0) {
     pool = PLANET_TYPES.filter((t) => bias.includes(t.id));
@@ -164,6 +165,15 @@ function makePlanet(rng, systemName, index, bias) {
       // A finite seam. Once it is worked out, it stays worked out — which is
       // what pushes a captain further out rather than camping one planet.
       resources.push({ goodId, richness, remaining: richness * 9 });
+    }
+  }
+
+  // The one good reason to be trusted: a homeworld is the richest ground in
+  // the galaxy, and you only see it once the race has let you in.
+  if (homeworld) {
+    resources.length = 0;
+    for (const goodId of Object.keys(type.yield)) {
+      resources.push({ goodId, richness: 3, remaining: 27 });
     }
   }
 
@@ -246,9 +256,11 @@ export function generateGalaxy(seed) {
       ? randInt(rng, 1, 3)
       : randInt(rng, 2, 4);
     const bias = race ? race.homeBias : null;
+    // A capital's worlds are closed to unsponsored hulls; the permit is earned.
+    const gated = spec.role === 'capital';
     const planets = [];
     for (let i = 0; i < planetCount; i += 1) {
-      planets.push(makePlanet(rng, name, i, bias));
+      planets.push(makePlanet(rng, name, i, bias, gated && i === 0));
     }
 
     // A gas giant gives a hull somewhere to scoop fuel for free.
@@ -256,6 +268,20 @@ export function generateGalaxy(seed) {
     // Only capitals and the anchorage are worth docking at, which gives the
     // chart its shape: markets you work, and wilderness you cross.
     const station = spec.role === 'capital' || spec.role === 'anchorage';
+
+    // A standing commission from this station's demand board, once per run.
+    // It is the only thing in the slice that puts a clock on a destination.
+    let commission = null;
+    if (station && race && race.needs) {
+      const qty = randInt(rng, 4, 8);
+      commission = {
+        goodId: race.needs,
+        qty,
+        window: randInt(rng, 10, 16),
+        reward: Math.round(qty * GOOD_BY_ID[race.needs].base * 1.7) + 160,
+        status: 'posted',
+      };
+    }
 
     return {
       id: `sys-${index}`,
@@ -270,6 +296,8 @@ export function generateGalaxy(seed) {
       note: ROLE_NOTE[spec.role],
       planets,
       station,
+      gated,
+      commission,
       demandBoard: race && (race.needs || race.premium || race.surplus) ? {
         needs: race.needs,
         premium: race.premium,
@@ -309,4 +337,14 @@ export function generateGalaxy(seed) {
 export function raceForSystem(galaxy, system) {
   if (!system || !system.station || !system.raceId) return null;
   return galaxy.races.find((r) => r.id === system.raceId) || null;
+}
+
+// Trust is earned by moving what a race is short of, and it is what opens their
+// homeworld. Nothing else in the slice asks you to be reliable twice.
+export const PERMIT_TRUST = 6;
+
+export function hasPermit(galaxy, system) {
+  if (!system || !system.gated) return true;
+  const race = raceForSystem(galaxy, system);
+  return Boolean(race) && race.trust >= PERMIT_TRUST;
 }

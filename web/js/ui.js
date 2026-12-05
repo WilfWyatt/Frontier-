@@ -3,6 +3,7 @@
 
 import { GOOD_BY_ID } from './data.js';
 import { cargoValue, laneRisk, terms } from './encounters.js';
+import { hasPermit, PERMIT_TRUST } from './galaxy.js';
 import { buyersOf, cargoFree, cargoTotal, portrait } from './market.js';
 
 const esc = (value) => String(value).replace(/[&<>"']/g, (c) => ({
@@ -129,9 +130,30 @@ export function renderDemandBoard(state) {
   }).join(''));
 }
 
+export function renderCommissionStrip(state) {
+  const comm = state.commission;
+  if (!comm) {
+    paint('commission-strip', '');
+    return;
+  }
+  const left = Math.max(0, comm.due - state.jumps);
+  paint('commission-strip', `
+    <span class="comm-tag">COMMISSION</span>
+    <span>${comm.qty} ${esc(goodName(comm.goodId))} → ${esc(comm.stationName)}</span>
+    <b class="comm-left">${left} jump${left === 1 ? '' : 's'} left · ${amount(comm.reward)} CR</b>`);
+}
+
 // ---------------------------------------------------------------- planets
 
-function planetBlock(planet, isCurrent, state) {
+function planetBlock(planet, isCurrent, state, denied) {
+  if (denied) {
+    return `
+      <div class="planet planet-unknown">
+        <div class="planet-head">${esc(planet.name)} <span class="denied">ENTRY DENIED</span></div>
+        <div class="planet-surface">No permit for this world. The surface is not yours to walk on.</div>
+      </div>`;
+  }
+
   if (!planet.scanned) {
     return `
       <div class="planet planet-unknown">
@@ -208,6 +230,18 @@ export function renderDossier(state) {
     ? `<div class="kv"><span>Authority</span><b style="color:${esc(race.colour)}">${esc(race.name)}</b></div>`
     : '<div class="kv"><span>Authority</span><b>None recorded</b></div>';
 
+  const permitted = hasPermit(galaxy, system);
+
+  // A capital's answer to you depends on whether they have let you in.
+  let access = null;
+  if (race) {
+    access = system.gated
+      ? permitted
+        ? { text: 'Permit held. The surface is open to your survey.', colour: 'var(--green)' }
+        : { text: `${race.offLimits} ${race.trust}/${PERMIT_TRUST} trust.`, colour: 'var(--red)' }
+      : { text: race.offLimits, colour: 'var(--dim)' };
+  }
+
   const demandRows = system.demandBoard ? [
     system.demandBoard.needs
       ? `<div class="kv"><span>Short of</span><b style="color:var(--amber)">${esc(goodName(system.demandBoard.needs))}</b></div>` : '',
@@ -218,7 +252,7 @@ export function renderDossier(state) {
   ].join('') : '';
 
   const unscanned = system.planets.filter((p) => !p.scanned).length;
-  const planets = system.planets.map((planet) => planetBlock(planet, isCurrent, state)).join('');
+  const planets = system.planets.map((planet) => planetBlock(planet, isCurrent, state, !permitted)).join('');
 
   const lastKnown = system.lastKnown && system.station && !isCurrent
     ? `<div class="section-label">LAST KNOWN PRICES</div>
@@ -265,13 +299,13 @@ export function renderDossier(state) {
     ${raceLine}
     <p class="lede">${esc(system.note)}</p>
     ${race ? `<p class="lede" style="color:var(--text)">${esc(race.doctrine)}</p>` : ''}
-    ${race ? `<div class="kv kv-block"><span>Homeworld access</span><b style="color:var(--red)">${esc(race.offLimits)}</b></div>` : ''}
+    ${access ? `<div class="kv kv-block"><span>Homeworld access</span><b style="color:${access.colour}">${esc(access.text)}</b></div>` : ''}
 
     ${demandRows ? `<div class="section-label">DEMAND BOARD</div>${demandRows}` : ''}
 
     <div class="section-label survey-head">
       <span>SURVEY — ${system.planets.length} BOD${system.planets.length === 1 ? 'Y' : 'IES'}</span>
-      <button class="btn btn-small" data-action="sweep" ${isCurrent && unscanned ? '' : 'disabled'}>SENSOR SWEEP</button>
+      <button class="btn btn-small" data-action="sweep" ${isCurrent && permitted && unscanned ? '' : 'disabled'}>SENSOR SWEEP</button>
     </div>
     ${surveyNote}
     ${planets}
@@ -291,6 +325,40 @@ export function renderDossier(state) {
 }
 
 // ---------------------------------------------------------------- market
+
+// The station's own board: one offer, one delivery, one shot at it per run.
+function commissionBlock(state, system) {
+  const comm = system.commission;
+  if (!comm) return '';
+
+  const good = goodName(comm.goodId);
+  const held = state.cargo[comm.goodId] || 0;
+  const head = '<div class="section-label">STANDING COMMISSION</div>';
+
+  if (comm.status === 'paid') {
+    return `<div class="commission">${head}
+      <p class="comm-line">Met. ${amount(comm.reward)} CR paid, and the board remembers it.</p></div>`;
+  }
+  if (comm.status === 'lapsed') {
+    return `<div class="commission">${head}
+      <p class="comm-line">The board has moved on. This one lapsed.</p></div>`;
+  }
+  if (comm.status === 'active') {
+    const left = Math.max(0, comm.due - state.jumps);
+    const enough = held >= comm.qty;
+    return `<div class="commission">${head}
+      <p class="comm-line"><b>${left} jump${left === 1 ? '' : 's'} left</b> · ${held} of ${comm.qty} ${esc(good)} aboard · <b>${amount(comm.reward)} CR</b> on delivery.</p>
+      <button class="btn btn-small ${enough ? 'btn-primary' : ''}" data-action="deliver" ${enough ? '' : 'disabled'}>DELIVER</button>
+    </div>`;
+  }
+
+  const busy = Boolean(state.commission);
+  return `<div class="commission">${head}
+    <p class="comm-line">Bring <b>${comm.qty} ${esc(good)}</b> here inside <b>${comm.window} jumps</b>. The board pays <b>${amount(comm.reward)} CR</b>.</p>
+    <button class="btn btn-small" data-action="accept" ${busy ? 'disabled' : ''}>ACCEPT</button>
+    ${busy ? '<span class="comm-note">Finish the commission you have first.</span>' : ''}
+  </div>`;
+}
 
 export function renderMarket(state) {
   const title = document.getElementById('market-title');
@@ -347,6 +415,7 @@ export function renderMarket(state) {
       </div>
       ${rows}
     </div>
+    ${commissionBlock(state, system)}
     <div class="market-foot">
       <span>${esc(system.raceName)} · ${cargoFree(state)} holds free · ${amount(state.credits)} CR</span>
       <span class="foot-buttons">
@@ -392,7 +461,7 @@ export function renderEncounter(state) {
       </button>
       <button class="choice" data-action="run">
         <span class="choice-name">RUN</span>
-        <em>${t.runFuel} fuel and ${t.runHull} hull to break clear</em>
+        <em>${esc(t.escape)} · ${t.runFuel} fuel either way, then ${t.runHull} hull${t.grab ? ` or ${t.failHull} hull and ${t.grab.qty} ${t.grab.good.name}` : ` or ${t.failHull} hull`}</em>
       </button>
     </div>`);
 }
@@ -410,6 +479,7 @@ export function render(state) {
   renderTop(state);
   renderChart(state);
   renderDemandBoard(state);
+  renderCommissionStrip(state);
   renderDossier(state);
   renderMarket(state);
   renderEncounter(state);
