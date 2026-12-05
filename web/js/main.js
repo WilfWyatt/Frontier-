@@ -2,6 +2,7 @@
 // actions, and hands the result to the renderer.
 
 import { GOOD_BY_ID } from './data.js';
+import { breakForIt, maybeAmbush, openFire, payOff } from './encounters.js';
 import { generateGalaxy, raceForSystem } from './galaxy.js';
 import { cargoFree, portrait, trade } from './market.js';
 import { render } from './ui.js';
@@ -31,6 +32,8 @@ const state = {
   cargoCap: CARGO_CAP,
   log: [],
   seq: 0,
+  jumps: 0,
+  encounter: null,
 };
 
 state.current = () => state.galaxy.systems.find((s) => s.id === state.currentId);
@@ -75,6 +78,8 @@ function newGalaxy(seed) {
   state.cargo = {};
   state.log = [];
   state.seq = 0;
+  state.jumps = 0;
+  state.encounter = null;
 
   const systems = state.galaxy.systems;
   const start = systems.find((s) => s.raceId === 'drift' && s.station)
@@ -103,6 +108,7 @@ function select(id) {
 }
 
 function jump(id) {
+  if (state.encounter) return fail('Deal with the interception before you jump.');
   const from = state.current();
   const to = state.galaxy.systems.find((s) => s.id === id);
   const link = from.links.find((l) => l.to === id);
@@ -114,6 +120,7 @@ function jump(id) {
   state.currentId = to.id;
   state.selectedId = to.id;
   state.view = 'chart';
+  state.jumps += 1;
 
   if (!to.visited) {
     to.visited = true;
@@ -125,6 +132,25 @@ function jump(id) {
   if (to.raceId === 'sixth') {
     log('The archive lists a race in this system. There is nothing here.', 'bad');
   }
+
+  const ambush = maybeAmbush(state, state.galaxy, from, to);
+  if (ambush) {
+    state.encounter = ambush;
+    state.view = 'encounter';
+    log(`${ambush.name} intercept you in ${to.name}.`, 'bad');
+  }
+  render(state);
+}
+
+// An interdiction is resolved in one step: the choice is the decision, so
+// nothing else is available while one is open.
+function resolveEncounter(resolve) {
+  const encounter = state.encounter;
+  if (!encounter) return;
+  const report = resolve(state, encounter);
+  state.encounter = null;
+  state.view = 'chart';
+  log(report.text, report.tone);
   render(state);
 }
 
@@ -137,6 +163,7 @@ function revealLeftPane() {
 }
 
 function dock() {
+  if (state.encounter) return fail('No docking until the interception is settled.');
   const system = state.current();
   if (!system.station) return fail('No station in this system. Nothing to dock with.');
   system.lastKnown = snapshot(system);
@@ -346,6 +373,9 @@ function activate(element) {
     case 'refuel': refuel(); break;
     case 'repair': repair(); break;
     case 'distress': distress(); break;
+    case 'pay': resolveEncounter(payOff); break;
+    case 'fight': resolveEncounter(openFire); break;
+    case 'run': resolveEncounter(breakForIt); break;
     case 'regen': regenerate(); break;
     case 'randomise': randomise(); break;
     default: break;

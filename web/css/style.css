@@ -136,6 +136,12 @@ main {
   overflow-y: auto;
 }
 
+#encounter-view {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
 .panel-head {
   display: flex;
   align-items: center;
@@ -526,6 +532,61 @@ h2 {
   margin: 6px 0 0;
 }
 
+/* ---------------------------------------------------------------- interdiction */
+
+.inter-line {
+  margin: 0 0 12px;
+  max-width: 62ch;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--text);
+}
+
+.inter-kv {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 24px;
+  margin-bottom: 14px;
+}
+
+.choices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.choice {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-family: var(--mono);
+  text-align: left;
+  color: var(--text);
+  background: #16283a;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 10px 12px;
+  cursor: pointer;
+  transition: border-color 0.12s, background 0.12s;
+}
+
+.choice:hover { border-color: var(--red); background: #1d3348; }
+.choice[disabled] { opacity: 0.34; cursor: not-allowed; }
+.choice[disabled]:hover { border-color: var(--line); background: #16283a; }
+
+.choice-name {
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  color: var(--red);
+}
+
+.choice em {
+  font-style: normal;
+  font-size: 10px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
 /* ---------------------------------------------------------------- log */
 
 footer {
@@ -551,6 +612,7 @@ footer {
   #pane-left { display: block; overflow: visible; }
   #map-view { display: block; }
   #market-view { overflow: visible; }
+  #encounter-view { overflow: visible; }
   #pane-right { overflow: visible; padding-right: 16px; margin-top: 12px; }
   #map-wrap { display: block; overflow-x: auto; overflow-y: hidden; overscroll-behavior-x: contain; }
   #map { width: 100%; min-width: 700px; height: auto; }
@@ -587,6 +649,9 @@ footer {
   .mlabel { display: inline; }
   .mname { font-size: 13px; }
   .mnum { justify-content: flex-start; }
+
+  .choices { grid-template-columns: minmax(0, 1fr); }
+  .inter-kv { grid-template-columns: minmax(0, 1fr); }
 
   .market-foot { flex-direction: column; align-items: flex-start; }
   .foot-buttons { width: 100%; }

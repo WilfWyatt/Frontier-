@@ -2,6 +2,7 @@
 // here mutates the galaxy.
 
 import { GOOD_BY_ID } from './data.js';
+import { cargoValue, laneRisk, terms } from './encounters.js';
 import { buyersOf, cargoFree, cargoTotal, portrait } from './market.js';
 
 const esc = (value) => String(value).replace(/[&<>"']/g, (c) => ({
@@ -247,6 +248,10 @@ export function renderDossier(state) {
     ? '<p class="lede" style="color:var(--amber)">Gas giant present — fuel can be scooped here without a station.</p>'
     : '';
 
+  const trafficNote = link && !isCurrent
+    ? `<p class="lede" style="color:var(--dim)">Lane traffic: ${esc(laneRisk(current, system, state).note)}.</p>`
+    : '';
+
   const surveyNote = !isCurrent
     ? '<p class="lede" style="color:var(--dim)">Sensors are local. Jump here to survey the bodies.</p>'
     : '';
@@ -273,6 +278,7 @@ export function renderDossier(state) {
 
     ${lastKnown}
     ${fuelNote}
+    ${trafficNote}
 
     <div class="actions">${travel}</div>
   `);
@@ -352,6 +358,45 @@ export function renderMarket(state) {
   if (view) view.scrollTop = top;
 }
 
+// ---------------------------------------------------------------- interdiction
+
+export function renderEncounter(state) {
+  const title = document.getElementById('encounter-title');
+  if (!title) return;
+
+  const enc = state.encounter;
+  if (!enc) {
+    paint('encounter-body', '');
+    return;
+  }
+
+  const t = terms(state, enc);
+  title.textContent = `INTERDICTION — ${enc.name.toUpperCase()}`;
+
+  paint('encounter-body', `
+    <p class="inter-line">${esc(enc.line)}</p>
+    <div class="inter-kv">
+      <div class="kv"><span>Their hull</span><b>${enc.strength} of 4</b></div>
+      <div class="kv"><span>They want</span><b style="color:var(--amber)">${esc(t.demandLabel)}</b></div>
+      <div class="kv"><span>Your hull</span><b>${state.hull}/${state.hullMax}</b></div>
+      <div class="kv"><span>Your hold</span><b>${cargoTotal(state)} units · ${amount(cargoValue(state))} CR</b></div>
+    </div>
+    <div class="choices">
+      <button class="choice" data-action="pay" ${t.canPay ? '' : 'disabled'}>
+        <span class="choice-name">PAY</span>
+        <em>${t.canPay ? `hand over ${esc(t.demandLabel)}` : 'you cannot cover it'}</em>
+      </button>
+      <button class="choice" data-action="fight">
+        <span class="choice-name">FIGHT</span>
+        <em>${esc(t.odds)} · ${t.salvage} CR salvage if you win, ${t.lossHull} hull and ${t.hold ? `${t.hold.qty} ${t.hold.good.name}` : 'a fine'} if you do not</em>
+      </button>
+      <button class="choice" data-action="run">
+        <span class="choice-name">RUN</span>
+        <em>${t.runFuel} fuel and ${t.runHull} hull to break clear</em>
+      </button>
+    </div>`);
+}
+
 // ---------------------------------------------------------------- log
 
 export function renderLog(state) {
@@ -367,10 +412,12 @@ export function render(state) {
   renderDemandBoard(state);
   renderDossier(state);
   renderMarket(state);
+  renderEncounter(state);
   renderLog(state);
 
   document.getElementById('map-view').hidden = state.view !== 'chart';
   document.getElementById('market-view').hidden = state.view !== 'market';
+  document.getElementById('encounter-view').hidden = state.view !== 'encounter';
   const seedInput = document.getElementById('seed-input');
   if (seedInput && document.activeElement !== seedInput) seedInput.value = state.galaxy.seed;
 }
