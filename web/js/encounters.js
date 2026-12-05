@@ -73,10 +73,19 @@ export function cargoValue(state) {
 // stranger any more, they have your drive signature and a hull waiting in the
 // next system. It is what stops running from becoming the safe answer again
 // once the frontier starts taking you seriously.
+// The ceilings are sized against the retirement stake, the same way the stake
+// was sized: a mine-and-haul planner over 40 seeds, using these prices, fuel,
+// hull and encounter rules, spends its first quarter of jumps below 3,000 worth,
+// half of them below 4,000, and only the top tenth above 5,400 — which is the
+// last trip in to a homeworld. They used to break at 2,000/5,000/8,000, so the
+// top band did not open until 2,000 past the point where a captain could already
+// have retired, and the frontier never leaned hardest while the run was richest.
+// The pressure costs about one trip's profit over a run: median tolls 440 → 630
+// CR, final credits 4,100 → 3,600 on the same planner.
 export const ATTENTION = [
-  { id: 'quiet', label: 'QUIET', ceiling: 2000, risk: 0, strength: 0, escape: 0, note: 'nobody out here is looking for you' },
-  { id: 'noticed', label: 'NOTICED', ceiling: 5000, risk: 0.05, strength: 0, escape: 0.03, note: 'your transponder is being read at every gate' },
-  { id: 'watched', label: 'WATCHED', ceiling: 8000, risk: 0.1, strength: 1, escape: 0.07, note: 'word of a full hold has gone down the lanes ahead of you' },
+  { id: 'quiet', label: 'QUIET', ceiling: 3000, risk: 0, strength: 0, escape: 0, note: 'nobody out here is looking for you' },
+  { id: 'noticed', label: 'NOTICED', ceiling: 4000, risk: 0.05, strength: 0, escape: 0.03, note: 'your transponder is being read at every gate' },
+  { id: 'watched', label: 'WATCHED', ceiling: 5400, risk: 0.1, strength: 1, escape: 0.07, note: 'word of a full hold has gone down the lanes ahead of you' },
   { id: 'hunted', label: 'HUNTED', ceiling: Infinity, risk: 0.16, strength: 1, escape: 0.12, note: 'the Kesh have your hull on a list and they are not the only ones' },
 ];
 

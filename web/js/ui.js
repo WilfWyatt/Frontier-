@@ -3,7 +3,7 @@
 
 import { GOOD_BY_ID } from './data.js';
 import { attention, cargoValue, laneRisk, terms } from './encounters.js';
-import { hasPermit, PERMIT_TRUST, RETIRE_STAKE } from './galaxy.js';
+import { hasPermit, nearestPermitted, PERMIT_TRUST, RETIRE_STAKE } from './galaxy.js';
 import { buyersOf, cargoFree, cargoTotal, portrait } from './market.js';
 
 const esc = (value) => String(value).replace(/[&<>"']/g, (c) => ({
@@ -91,8 +91,16 @@ export function renderGoal(state) {
   fill.style.width = `${(filled * 100).toFixed(1)}%`;
   goal.classList.toggle('goal-ready', ready);
 
+  // Where to spend it, not just that it can be spent: retirement is a homeworld
+  // formality, so the line names the nearest one that has cleared you.
   if (ready) {
-    text.innerHTML = `<b>${amount(credits)} CR</b> — hand the licence back at a permitted homeworld`;
+    const here = nearestPermitted(state.galaxy, state.current());
+    const where = !here
+      ? 'no homeworld has cleared you for landfall yet'
+      : here.jumps === 0
+        ? 'the board here will take the licence'
+        : `hand it back at ${here.system.name} · ${here.jumps} jump${here.jumps === 1 ? '' : 's'}`;
+    text.innerHTML = `<b>${amount(credits)} CR</b> — ${where}`;
     return;
   }
 

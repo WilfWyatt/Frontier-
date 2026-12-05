@@ -358,3 +358,24 @@ export function hasPermit(galaxy, system) {
   const race = raceForSystem(galaxy, system);
   return Boolean(race) && race.trust >= PERMIT_TRUST;
 }
+
+// Where the licence can actually be handed back, and how many jumps away it is.
+// Breadth-first, because a hop is a jump whatever the lane costs in fuel: what
+// the tanks allow is the jump button's business, not the goal line's.
+export function nearestPermitted(galaxy, from) {
+  if (!galaxy || !from) return null;
+  const byId = new Map(galaxy.systems.map((s) => [s.id, s]));
+  const seen = new Set([from.id]);
+  const queue = [[from, 0]];
+  while (queue.length) {
+    const [system, jumps] = queue.shift();
+    if (system.gated && hasPermit(galaxy, system)) return { system, jumps };
+    for (const link of system.links) {
+      if (seen.has(link.to)) continue;
+      seen.add(link.to);
+      const next = byId.get(link.to);
+      if (next) queue.push([next, jumps + 1]);
+    }
+  }
+  return null;
+}
