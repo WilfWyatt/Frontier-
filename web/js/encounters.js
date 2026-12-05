@@ -75,13 +75,14 @@ export function cargoValue(state) {
 // once the frontier starts taking you seriously.
 // The ceilings are sized against the retirement stake, the same way the stake is:
 // `tools/balance.mjs` plays every seed with a plain mine-and-haul policy against
-// these prices, fuel and rules. Its runs spend 29% of their jumps below 3,000
-// worth, 35% below 4,000, 31% below 5,400, and the last 5% hunted — so the
-// frontier leans hardest on the final leg instead of after the run is already
-// winnable, which is what the old 2,000/5,000/8,000 ladder did: at a 5,000 stake
-// it never put a single jump in HUNTED. That pressure has a price, and it is
-// measured: the same 40 seeds finish 13 runs here against 20 on the old ladder,
-// with median tolls of 440 CR against 240.
+// these prices, fuel and rules. At the 6,000 stake its runs spend 28% of their
+// jumps below 3,000 worth, 27% below 4,000, 34% below 5,400, and the last 11%
+// hunted — so the frontier leans hardest on the final leg instead of after the
+// run is already winnable, which is what the old 2,000/5,000/8,000 ladder did: it
+// never put a single jump in HUNTED. That pressure has a price, and it is
+// measured: the same 40 seeds retire 15 runs here against 21 on the old ladder,
+// with median tolls of 1,520 CR against 828. A careful trader retires 35 of 40,
+// so the ladder is pressure a good run can carry rather than a wall.
 export const ATTENTION = [
   { id: 'quiet', label: 'QUIET', ceiling: 3000, risk: 0, strength: 0, escape: 0, note: 'nobody out here is looking for you' },
   { id: 'noticed', label: 'NOTICED', ceiling: 4000, risk: 0.05, strength: 0, escape: 0.03, note: 'your transponder is being read at every gate' },

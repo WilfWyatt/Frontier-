@@ -4,7 +4,7 @@
 import { GOOD_BY_ID } from './data.js';
 import { attention, attentionRank, breakForIt, maybeAmbush, openFire, payOff } from './encounters.js';
 import { generateGalaxy, hasPermit, raceForSystem, RETIRE_STAKE } from './galaxy.js';
-import { cargoFree, portrait, trade } from './market.js';
+import { advanceMarket, cargoFree, portrait, trade } from './market.js';
 import { recordRun } from './records.js';
 import { loadRun, saveRun } from './save.js';
 import { render } from './ui.js';
@@ -155,6 +155,9 @@ function jump(id) {
   state.view = 'chart';
   state.jumps += 1;
   lapseCommission();
+  // Time passes in every system, not just the one you left: stations restock
+  // while you fly, which is what makes a route worth working twice.
+  advanceMarket(state.galaxy);
 
   if (!to.visited) {
     to.visited = true;
@@ -301,8 +304,8 @@ function sell(goodId, qty) {
   let note = '';
   let tone = 'info';
   if (race && race.needs === goodId) {
-    // Volume is what they remember, not the number of times you docked.
-    race.trust += Math.min(4, Math.max(1, Math.round(report.units / 4)));
+    // The trust itself is applied by market.trade(), which is where every sale
+    // happens; this branch only puts it in the log.
     note = ` ${race.short} will remember that.`;
     tone = 'good';
   } else if (race && race.surplus === goodId) {

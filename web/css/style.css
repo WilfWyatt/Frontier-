@@ -136,6 +136,12 @@ html, body {
 .goal-ready .goal-text { color: var(--green); }
 .goal-ready .goal-text b { color: var(--green); }
 
+/* The money is made; the licence is not. Amber, because the last step is
+   somebody else's to give. */
+.goal-held .goal-track i { background: var(--amber); }
+.goal-held .goal-text { color: var(--amber); }
+.goal-held .goal-text b { color: var(--amber); }
+
 /* ---------------------------------------------------------------- layout */
 
 main {

@@ -65,6 +65,31 @@ export function portrait(galaxy, system) {
   });
 }
 
+// A station is not a warehouse. Crews eat, yards consume, and the demand board
+// keeps buying after you leave, so every market drifts back toward its opening
+// supply level once per jump. Without this a worked route stays wrung out and the
+// last third of a run is spent looking for a price that no longer exists; with
+// it, supply recovers over about ten jumps and the map keeps paying, just never
+// at yesterday's number.
+const REGROW_JUMPS = 6;
+
+export function advanceMarket(galaxy) {
+  for (const system of galaxy.systems) {
+    if (!system.station) continue;
+    // Saves made before markets recovered have no baseline; adopt the stock they
+    // were saved with rather than leaving them frozen out of the rule.
+    if (!system.stockBase) system.stockBase = { ...system.stock };
+    for (const good of GOODS) {
+      const base = system.stockBase[good.id];
+      const stock = system.stock[good.id];
+      if (stock === base) continue;
+      const gap = base - stock;
+      const step = Math.sign(gap) * Math.max(1, Math.round(Math.abs(gap) / REGROW_JUMPS));
+      system.stock[good.id] = Math.max(1, Math.abs(step) >= Math.abs(gap) ? base : stock + step);
+    }
+  }
+}
+
 export function cargoTotal(state) {
   return Object.values(state.cargo).reduce((a, b) => a + b, 0);
 }
@@ -110,6 +135,13 @@ export function trade(state, galaxy, system, goodId, side, qty) {
       report.units += 1;
     }
     if ((state.cargo[goodId] || 0) === 0) delete state.cargo[goodId];
+
+    // Volume is what a race remembers, not the number of times you docked. The
+    // rule lives here because this is the only place a sale happens, so the UI
+    // and the balance tool earn trust by exactly the same arithmetic.
+    if (report.units > 0 && race && race.needs === goodId) {
+      race.trust += Math.min(4, Math.max(1, Math.round(report.units / 4)));
+    }
   }
 
   return report;

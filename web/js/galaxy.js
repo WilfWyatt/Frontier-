@@ -311,6 +311,11 @@ export function generateGalaxy(seed) {
     };
   });
 
+  // What each market looks like before a captain has moved anything through it.
+  // Stations drift back toward this level every jump (market.js), which is what
+  // stops a worked route from staying wrung out for the rest of the run.
+  for (const system of systems) system.stockBase = { ...system.stock };
+
   for (const lane of lanes) {
     const a = systems[lane.a];
     const b = systems[lane.b];
@@ -345,16 +350,18 @@ export const PERMIT_TRUST = 6;
 
 // What it takes to hand the licence back: enough credits that stopping is a
 // choice. Sized by measurement rather than feel, with the tool that ships in
-// `tools/balance.mjs`: play every seed with a plain mine-and-haul policy against
-// the real prices, fuel, hull and encounters, and see where the map actually
-// runs out of money. At 5,000 it clears the stake on 13 of 40 seeds in a median
-// of seven jumps; at 6,000 only 3 of 40; at 8,000 none of them. A piloted run of
-// frontier-01 held at 6,000 peaked at 5,329 CR and then bled out on the lanes,
-// which is the same story told in one playthrough. A captain who works
-// commissions and buys for resale beats that floor, so the stake is set for the
-// plain hauler rather than the expert one. Pushing past it is still worth doing:
-// the per-seed record keeps the credits you stopped with.
-export const RETIRE_STAKE = 5000;
+// `tools/balance.mjs`: it plays every seed with the real prices, market recovery,
+// fuel, hull and encounters, and with the whole ending — stake, homeworld permit,
+// retirement. At 6,000 the plain mine-and-haul policy retires 15 of 40 seeds in a
+// median of 19 jumps; buying for resale and taking the odd commission retires 35
+// of 40, so the stake sits between a floor and a ceiling rather than at either.
+// At 5,000 the plain hauler retires 26 of 40; at 8,000, seven. The 5,000 this used
+// to carry was sized against a map that ran dry before the money did: once
+// stations started restoring their stock, the last third of every run stopped
+// being a search for a price that was gone, and the stake went back up with it.
+// Pushing past 6,000 is still worth doing: the per-seed record keeps the credits
+// you stopped with.
+export const RETIRE_STAKE = 6000;
 
 export function hasPermit(galaxy, system) {
   if (!system || !system.gated) return true;
@@ -362,17 +369,16 @@ export function hasPermit(galaxy, system) {
   return Boolean(race) && race.trust >= PERMIT_TRUST;
 }
 
-// Where the licence can actually be handed back, and how many jumps away it is.
 // Breadth-first, because a hop is a jump whatever the lane costs in fuel: what
 // the tanks allow is the jump button's business, not the goal line's.
-export function nearestPermitted(galaxy, from) {
+function firstByJump(galaxy, from, test) {
   if (!galaxy || !from) return null;
   const byId = new Map(galaxy.systems.map((s) => [s.id, s]));
   const seen = new Set([from.id]);
   const queue = [[from, 0]];
   while (queue.length) {
     const [system, jumps] = queue.shift();
-    if (system.gated && hasPermit(galaxy, system)) return { system, jumps };
+    if (test(system)) return { system, jumps };
     for (const link of system.links) {
       if (seen.has(link.to)) continue;
       seen.add(link.to);
@@ -381,4 +387,16 @@ export function nearestPermitted(galaxy, from) {
     }
   }
   return null;
+}
+
+// Where the licence can actually be handed back, and how many jumps away it is.
+export function nearestPermitted(galaxy, from) {
+  return firstByJump(galaxy, from, (system) => system.gated && hasPermit(galaxy, system));
+}
+
+// The nearest homeworld that could be opened to you, permit or no permit. The
+// goal line uses it to turn "nobody will take the licence" into a destination
+// and a shortage to move, which is the only way the last leg is a plan.
+export function nearestGated(galaxy, from) {
+  return firstByJump(galaxy, from, (system) => system.gated);
 }

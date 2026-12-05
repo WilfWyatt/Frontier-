@@ -3,7 +3,9 @@
 
 import { GOOD_BY_ID } from './data.js';
 import { attention, cargoValue, laneRisk, terms } from './encounters.js';
-import { hasPermit, nearestPermitted, PERMIT_TRUST, RETIRE_STAKE } from './galaxy.js';
+import {
+  hasPermit, nearestGated, nearestPermitted, PERMIT_TRUST, raceForSystem, RETIRE_STAKE,
+} from './galaxy.js';
 import { buyersOf, cargoFree, cargoTotal, portrait } from './market.js';
 
 const esc = (value) => String(value).replace(/[&<>"']/g, (c) => ({
@@ -89,17 +91,28 @@ export function renderGoal(state) {
   const ready = credits >= RETIRE_STAKE;
   const filled = Math.max(0, Math.min(1, credits / RETIRE_STAKE));
   fill.style.width = `${(filled * 100).toFixed(1)}%`;
-  goal.classList.toggle('goal-ready', ready);
+  goal.classList.remove('goal-ready', 'goal-held');
 
   // Where to spend it, not just that it can be spent: retirement is a homeworld
   // formality, so the line names the nearest one that has cleared you.
   if (ready) {
     const here = nearestPermitted(state.galaxy, state.current());
-    const where = !here
-      ? 'no homeworld has cleared you for landfall yet'
-      : here.jumps === 0
-        ? 'the board here will take the licence'
-        : `hand it back at ${here.system.name} · ${here.jumps} jump${here.jumps === 1 ? '' : 's'}`;
+    if (!here) {
+      // The money is there and the permit is not. That is the one ending the
+      // slice must not leave hanging, so the line names the race, the shortage
+      // that opens it and how far along that is.
+      goal.classList.add('goal-held');
+      const gate = nearestGated(state.galaxy, state.current());
+      const race = gate ? raceForSystem(state.galaxy, gate.system) : null;
+      text.innerHTML = race && race.needs
+        ? `<b>${amount(credits)} CR</b> — no homeworld has cleared you: sell <b>${esc(goodName(race.needs))}</b> to ${esc(race.name)}, ${race.trust}/${PERMIT_TRUST} trust`
+        : `<b>${amount(credits)} CR</b> — no homeworld has cleared you for landfall yet`;
+      return;
+    }
+    goal.classList.add('goal-ready');
+    const where = here.jumps === 0
+      ? 'the board here will take the licence'
+      : `hand it back at ${here.system.name} · ${here.jumps} jump${here.jumps === 1 ? '' : 's'}`;
     text.innerHTML = `<b>${amount(credits)} CR</b> — ${where}`;
     return;
   }
