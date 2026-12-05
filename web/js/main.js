@@ -1,0 +1,396 @@
+// Wiring. Owns the run state (credits, fuel, hull, cargo), applies player
+// actions, and hands the result to the renderer.
+
+import { GOOD_BY_ID } from './data.js';
+import { generateGalaxy, raceForSystem } from './galaxy.js';
+import { cargoFree, portrait, trade } from './market.js';
+import { render } from './ui.js';
+
+const START_CREDITS = 1400;
+const CARGO_CAP = 20;
+const FUEL_MAX = 100;
+const HULL_MAX = 100;
+const REFUEL_PRICE = 7;
+const REPAIR_PRICE = 10;
+const MINE_CYCLE = 4;
+const DISTRESS_COST = 250;
+const DISTRESS_FUEL = 45;
+const DEFAULT_SEED = 'frontier-01';
+
+const state = {
+  seed: DEFAULT_SEED,
+  galaxy: null,
+  view: 'chart',
+  selectedId: null,
+  currentId: null,
+  credits: START_CREDITS,
+  fuel: FUEL_MAX,
+  hull: HULL_MAX,
+  hullMax: HULL_MAX,
+  cargo: {},
+  cargoCap: CARGO_CAP,
+  log: [],
+  seq: 0,
+};
+
+state.current = () => state.galaxy.systems.find((s) => s.id === state.currentId);
+
+// Stranded means: no station, no gas giant, and not enough fuel to take any
+// lane out. That is the one state the game must never leave you in.
+state.stranded = () => {
+  const system = state.current();
+  if (!system || system.station || system.hasScoop) return false;
+  const cheapest = Math.min(...system.links.map((l) => l.fuel));
+  return state.fuel < cheapest;
+};
+
+// ---------------------------------------------------------------- logging
+
+function log(text, tone = 'info') {
+  state.seq += 1;
+  state.log.push({ text, tone, seq: state.seq });
+  if (state.log.length > 40) state.log.shift();
+}
+
+// Every action that cannot proceed logs why and repaints. One shape, rather
+// than a log/render/return triple copied through a dozen branches.
+function fail(text) {
+  log(text, 'bad');
+  render(state);
+}
+
+// ---------------------------------------------------------------- galaxy
+
+function snapshot(system) {
+  return portrait(state.galaxy, system).map((p) => ({ id: p.id, buy: p.buy, sell: p.sell }));
+}
+
+function newGalaxy(seed) {
+  state.seed = seed;
+  state.galaxy = generateGalaxy(seed);
+  state.view = 'chart';
+  state.credits = START_CREDITS;
+  state.fuel = FUEL_MAX;
+  state.hull = HULL_MAX;
+  state.cargo = {};
+  state.log = [];
+  state.seq = 0;
+
+  const systems = state.galaxy.systems;
+  const start = systems.find((s) => s.raceId === 'drift' && s.station)
+    || systems.find((s) => s.station)
+    || systems[0];
+
+  state.currentId = start.id;
+  state.selectedId = start.id;
+  start.visited = true;
+  start.lastKnown = snapshot(start);
+
+  log(`Seed "${seed}" — ${systems.length} systems, ${state.galaxy.races.length} races logged.`, 'info');
+  log(`Docked at ${start.name}. ${start.raceName} runs a rendezvous here and answers to nobody.`, 'info');
+
+  if (location.hash !== `#seed=${encodeURIComponent(seed)}`) {
+    history.replaceState(null, '', `#seed=${encodeURIComponent(seed)}`);
+  }
+  render(state);
+}
+
+// ---------------------------------------------------------------- actions
+
+function select(id) {
+  state.selectedId = id;
+  render(state);
+}
+
+function jump(id) {
+  const from = state.current();
+  const to = state.galaxy.systems.find((s) => s.id === id);
+  const link = from.links.find((l) => l.to === id);
+
+  if (!link) return fail(`No charted lane from ${from.name} to there.`);
+  if (state.fuel < link.fuel) return fail(`Not enough fuel: ${link.fuel} needed, ${state.fuel} in the tanks.`);
+
+  state.fuel -= link.fuel;
+  state.currentId = to.id;
+  state.selectedId = to.id;
+  state.view = 'chart';
+
+  if (!to.visited) {
+    to.visited = true;
+    log(`Jumped to ${to.name} — ${link.fuel} fuel. First entry logged.`, 'info');
+  } else {
+    log(`Jumped to ${to.name} — ${link.fuel} fuel.`, 'info');
+  }
+
+  if (to.raceId === 'sixth') {
+    log('The archive lists a race in this system. There is nothing here.', 'bad');
+  }
+  render(state);
+}
+
+// On a stacked (narrow) layout the trade table sits above the dossier, so
+// opening it while scrolled past it would look like nothing happened.
+function revealLeftPane() {
+  if (window.innerWidth > 1080) return;
+  const pane = document.getElementById('pane-left');
+  if (pane && pane.getBoundingClientRect().top < 0) pane.scrollIntoView({ block: 'start' });
+}
+
+function dock() {
+  const system = state.current();
+  if (!system.station) return fail('No station in this system. Nothing to dock with.');
+  system.lastKnown = snapshot(system);
+  system.visited = true;
+  state.view = 'market';
+  log(`Docked at ${system.name}. Demand board read, prices live.`, 'info');
+  render(state);
+  revealLeftPane();
+}
+
+function chart() {
+  state.view = 'chart';
+  render(state);
+  revealLeftPane();
+}
+
+function scan(planetId) {
+  const system = state.current();
+  const planet = system.planets.find((p) => p.id === planetId);
+  if (!planet || planet.scanned) return;
+  planet.scanned = true;
+  const found = planet.resources.length
+    ? planet.resources.map((r) => `${GOOD_BY_ID[r.goodId].name} ${r.remaining}`).join(', ')
+    : 'no extractable deposits';
+  log(`Scanned ${planet.name}: ${planet.typeLabel.toLowerCase()}, ${planet.atmosphere.toLowerCase()} atmosphere. ${found}.`, 'info');
+  render(state);
+}
+
+function sweep() {
+  const system = state.current();
+  const fresh = system.planets.filter((p) => !p.scanned);
+  if (!fresh.length) return fail('Every body in this system is already surveyed.');
+  for (const planet of fresh) planet.scanned = true;
+  log(`Sensor sweep in ${system.name}: ${fresh.length} bod${fresh.length === 1 ? 'y' : 'ies'} surveyed.`, 'good');
+  render(state);
+}
+
+function mine(planetId, goodId) {
+  const system = state.current();
+  const planet = system.planets.find((p) => p.id === planetId);
+  if (!planet || !planet.scanned) return fail('No survey data for that body.');
+  if (!planet.landable) return fail(`${planet.name} has no surface to put a lander on.`);
+  const deposit = planet.resources.find((r) => r.goodId === goodId);
+  if (!deposit || deposit.remaining <= 0) return fail('That seam is worked out.');
+  if (cargoFree(state) === 0) return fail('Cargo hold is full.');
+  if (planet.hazard >= state.hull) {
+    return fail(`${planet.name}'s atmosphere would take the lander apart. Repair the hull before you go back down.`);
+  }
+
+  const units = Math.min(MINE_CYCLE, deposit.remaining, cargoFree(state));
+  const good = GOOD_BY_ID[goodId];
+  deposit.remaining -= units;
+  state.cargo[goodId] = (state.cargo[goodId] || 0) + units;
+  if (planet.hazard > 0) state.hull = Math.max(1, state.hull - planet.hazard);
+
+  log(
+    `Extracted ${units} ${good.name} from ${planet.name}.${planet.hazard > 0 ? ` Hull −${planet.hazard}.` : ' No hull cost.'}`,
+    planet.hazard > 0 ? 'info' : 'good',
+  );
+  if (deposit.remaining === 0) log(`${planet.name}: ${good.name} seam exhausted.`, 'bad');
+  render(state);
+}
+
+function buy(goodId, qty) {
+  const system = state.current();
+  if (!system.station) return fail('No market here.');
+  const report = trade(state, state.galaxy, system, goodId, 'buy', qty);
+
+  if (report.units === 0) {
+    if (cargoFree(state) === 0) return fail('Cargo hold is full.');
+    if (system.stock[goodId] <= 1) return fail(`They will not sell the last of their ${report.good}.`);
+    return fail(`Not enough credits for a single unit of ${report.good}.`);
+  }
+
+  const walk = walked(report);
+  log(`Bought ${report.units} ${report.good} ${walk} — ${report.total} CR.`, 'info');
+  if (report.units < qty) log('Stopped early: out of credits, stock or hold space.', 'bad');
+  render(state);
+}
+
+function sell(goodId, qty) {
+  const system = state.current();
+  if (!system.station) return fail('No market here.');
+  const race = raceForSystem(state.galaxy, system);
+  const report = trade(state, state.galaxy, system, goodId, 'sell', qty);
+
+  if (report.units === 0) return fail(`No ${report.good} in the hold.`);
+
+  const walk = walked(report);
+  let note = '';
+  let tone = 'info';
+  if (race && race.needs === goodId) {
+    race.trust += 1;
+    note = ` ${race.short} will remember that.`;
+    tone = 'good';
+  } else if (race && race.surplus === goodId) {
+    note = ` ${race.short} already makes this. Bad price, as expected.`;
+  }
+  log(`Sold ${report.units} ${report.good} ${walk} — +${report.total} CR.${note}`, tone);
+  render(state);
+}
+
+// "12→9" is the point of the trade: the price walked because you moved the
+// stock. Returns a plain "@ 12" when the market never moved.
+function walked(report) {
+  return report.first === report.last ? `@ ${report.first}` : `${report.first}→${report.last}`;
+}
+
+// How many units of something the current credits cover.
+function affordable(cost, wanted) {
+  return Math.min(wanted, Math.floor(state.credits / cost));
+}
+
+function refuel() {
+  const system = state.current();
+  if (state.fuel >= FUEL_MAX) return fail('Tanks are already full.');
+  if (system.hasScoop) {
+    state.fuel = FUEL_MAX;
+    log('Scooped a full load out of the gas giant. No charge, no station, no questions.', 'good');
+    render(state);
+    return;
+  }
+  if (!system.station) return fail('No station and no gas giant. Nothing here to refuel from.');
+
+  const units = affordable(REFUEL_PRICE, FUEL_MAX - state.fuel);
+  if (units <= 0) return fail('Not enough credits for fuel.');
+
+  state.credits -= units * REFUEL_PRICE;
+  state.fuel += units;
+  log(`Refuelled ${units}% for ${units * REFUEL_PRICE} CR.`, 'info');
+  render(state);
+}
+
+function repair() {
+  const system = state.current();
+  if (!system.station) return fail('No dockyard here. Hobbling back with a bad hull is the job.');
+  if (state.hull >= state.hullMax) return fail('Hull is already sound.');
+  const points = affordable(REPAIR_PRICE, state.hullMax - state.hull);
+  if (points <= 0) return fail('Not enough credits for a single point of hull.');
+  state.credits -= points * REPAIR_PRICE;
+  state.hull += points;
+  log(`Patched ${points} hull for ${points * REPAIR_PRICE} CR.`, 'info');
+  render(state);
+}
+
+function nearestStation(fromId) {
+  const seen = new Set([fromId]);
+  const queue = [fromId];
+  while (queue.length) {
+    const id = queue.shift();
+    const system = state.galaxy.systems.find((s) => s.id === id);
+    if (system.station) return system;
+    for (const link of system.links) {
+      if (!seen.has(link.to)) {
+        seen.add(link.to);
+        queue.push(link.to);
+      }
+    }
+  }
+  return null;
+}
+
+// The escape hatch for an empty tank in an empty system. It costs, loudly.
+function distress() {
+  if (!state.stranded()) return fail('You are not stranded. Save the call.');
+  const from = state.current();
+  const target = nearestStation(from.id);
+  if (!target) return fail('No station answers. That is a problem.');
+  const jettisoned = Object.values(state.cargo).reduce((a, b) => a + b, 0);
+  state.cargo = {};
+  state.credits = Math.max(0, state.credits - DISTRESS_COST);
+  state.fuel = DISTRESS_FUEL;
+  state.currentId = target.id;
+  state.selectedId = target.id;
+  state.view = 'chart';
+  log(`A hauler answers out of ${target.name}. ${DISTRESS_COST} CR and ${jettisoned} units of cargo to be towed clear.`, 'bad');
+  render(state);
+}
+
+function regenerate() {
+  const input = document.getElementById('seed-input');
+  const raw = (input && input.value.trim()) || DEFAULT_SEED;
+  newGalaxy(raw);
+}
+
+function randomise() {
+  const seed = `f-${Math.random().toString(36).slice(2, 8)}`;
+  const input = document.getElementById('seed-input');
+  if (input) input.value = seed;
+  newGalaxy(seed);
+}
+
+// ---------------------------------------------------------------- events
+
+function activate(element) {
+  const { action, id, good, planet, qty } = element.dataset;
+  switch (action) {
+    case 'select': select(id); break;
+    case 'jump': jump(id); break;
+    case 'buy': buy(good, Number(qty) || 1); break;
+    case 'sell': sell(good, Number(qty) || 1); break;
+    case 'scan': scan(planet); break;
+    case 'mine': mine(planet, good); break;
+    case 'sweep': sweep(); break;
+    case 'dock': dock(); break;
+    case 'chart': chart(); break;
+    case 'refuel': refuel(); break;
+    case 'repair': repair(); break;
+    case 'distress': distress(); break;
+    case 'regen': regenerate(); break;
+    case 'randomise': randomise(); break;
+    default: break;
+  }
+}
+
+document.addEventListener('click', (event) => {
+  const element = event.target.closest('[data-action]');
+  if (!element || element.disabled) return;
+  activate(element);
+});
+
+document.addEventListener('keydown', (event) => {
+  if (event.key !== 'Enter' && event.key !== ' ') return;
+  const element = event.target.closest ? event.target.closest('[data-action]') : null;
+  // A real button already turns Enter and Space into a click; handling the key
+  // here as well would fire the action twice.
+  if (!element || element.tagName === 'BUTTON' || element.tagName === 'INPUT') return;
+  event.preventDefault();
+  activate(element);
+});
+
+const seedInput = document.getElementById('seed-input');
+if (seedInput) {
+  seedInput.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      regenerate();
+    }
+  });
+}
+
+// ---------------------------------------------------------------- boot
+
+function seedFromHash() {
+  const match = /seed=([^&]+)/.exec(location.hash);
+  if (!match) return DEFAULT_SEED;
+  try {
+    return decodeURIComponent(match[1]) || DEFAULT_SEED;
+  } catch {
+    return DEFAULT_SEED;
+  }
+}
+
+newGalaxy(seedFromHash());
+
+// Exposed so the slice can be poked at from the console during review.
+window.FRONTIER = { state, newGalaxy, GOOD_BY_ID, render };

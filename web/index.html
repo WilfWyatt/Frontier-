@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FRONTIER — Galaxy Slice</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <div id="app">
+    <header id="topbar">
+      <div class="brand">F R O N T I E R</div>
+      <div class="stats">
+        <span class="stat"><em>CREDITS</em><b id="stat-credits">—</b></span>
+        <span class="stat"><em>FUEL</em><b id="stat-fuel">—</b></span>
+        <span class="stat"><em>HULL</em><b id="stat-hull">—</b></span>
+        <span class="stat"><em>CARGO</em><b id="stat-cargo">—</b></span>
+        <span class="stat"><em>LOCATION</em><b id="stat-system">—</b></span>
+      </div>
+    </header>
+
+    <main>
+      <section id="pane-left" class="panel">
+        <div id="map-view">
+          <div class="panel-head">
+            <h2>GALAXY CHART</h2>
+            <div class="head-actions">
+              <label class="seed-label" for="seed-input">SEED</label>
+              <input id="seed-input" type="text" spellcheck="false" autocomplete="off" aria-label="Galaxy seed">
+              <button class="btn btn-ghost" data-action="regen">Regenerate</button>
+              <button class="btn btn-ghost" data-action="randomise">Random seed</button>
+            </div>
+          </div>
+          <div id="map-wrap"></div>
+          <p class="map-hint">Drag the chart sideways to pan.</p>
+          <div id="demand-board" class="demand-board"></div>
+        </div>
+
+        <div id="market-view" hidden>
+          <div class="panel-head">
+            <h2 id="market-title">MARKET</h2>
+            <div class="head-actions">
+              <button class="btn btn-ghost" data-action="chart">← Chart</button>
+            </div>
+          </div>
+          <div id="market-body"></div>
+        </div>
+      </section>
+
+      <aside id="pane-right" class="panel"></aside>
+    </main>
+
+    <footer>
+      <div id="log" aria-live="polite"></div>
+    </footer>
+  </div>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

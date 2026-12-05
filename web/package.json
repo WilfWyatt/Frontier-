@@ -1,0 +1,7 @@
+{
+  "name": "frontier-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "FRONTIER — seeded galaxy slice. No build step."
+}
