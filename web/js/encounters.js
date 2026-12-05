@@ -33,7 +33,7 @@ export const TUNING = {
   escapePerStrength: 0.1,
   escapePerUnit: 0.028,
   escapePerHull: 0.0016,
-  escapeFloor: 0.18,
+  escapeFloor: 0.12,
   escapeCeil: 0.9,
   failHullBase: 9,
   failHullPerStrength: 3,
@@ -64,16 +64,42 @@ export function cargoValue(state) {
   return Object.entries(state.cargo).reduce((sum, [id, units]) => sum + units * GOOD_BY_ID[id].base, 0);
 }
 
+// What the frontier thinks you are worth, which is what decides how hard it
+// leans on you. Derived from the run rather than counted up as a separate
+// number, so it can never disagree with the credits and cargo on screen: a
+// captain carrying a retirement's worth of cargo is worth taking, and every
+// hull in the sky knows it.
+// `escape` is what being known costs you when you run: they are not chasing a
+// stranger any more, they have your drive signature and a hull waiting in the
+// next system. It is what stops running from becoming the safe answer again
+// once the frontier starts taking you seriously.
+export const ATTENTION = [
+  { id: 'quiet', label: 'QUIET', ceiling: 2000, risk: 0, strength: 0, escape: 0, note: 'nobody out here is looking for you' },
+  { id: 'noticed', label: 'NOTICED', ceiling: 5000, risk: 0.05, strength: 0, escape: 0.03, note: 'your transponder is being read at every gate' },
+  { id: 'watched', label: 'WATCHED', ceiling: 8000, risk: 0.1, strength: 1, escape: 0.07, note: 'word of a full hold has gone down the lanes ahead of you' },
+  { id: 'hunted', label: 'HUNTED', ceiling: Infinity, risk: 0.16, strength: 1, escape: 0.12, note: 'the Kesh have your hull on a list and they are not the only ones' },
+];
+
+export function attention(state) {
+  const worth = state.credits + cargoValue(state);
+  const band = ATTENTION.find((b) => worth < b.ceiling) || ATTENTION[ATTENTION.length - 1];
+  return { ...band, worth };
+}
+
+export function attentionRank(id) {
+  return ATTENTION.findIndex((b) => b.id === id);
+}
+
 // How worked-over a lane is, and how to say so on the chart. An empty hold is
 // nearly safe anywhere; a valuable one is noticed nearly everywhere.
 export function laneRisk(from, to, state) {
   const value = cargoValue(state);
-  let risk = 0.1 + Math.min(0.18, value / 900);
+  let risk = 0.1 + Math.min(0.18, value / 900) + attention(state).risk;
   if (to.role === 'wild' || from.role === 'wild') risk += 0.1;
   if (to.raceId === 'kesh' || from.raceId === 'kesh') risk += 0.1;
   if (to.station && to.role === 'capital') risk -= 0.05;
   if (value < 60) risk -= 0.06;
-  risk = Math.max(0.04, Math.min(0.5, risk));
+  risk = Math.max(0.04, Math.min(0.62, risk));
 
   const note = risk < 0.1
     ? 'patrolled — an empty hold is not worth the fuel'
@@ -90,11 +116,15 @@ export function laneRisk(from, to, state) {
 export function maybeAmbush(state, galaxy, from, to) {
   const key = `${from.id}:${to.id}:${state.jumps}`;
   const rng = makeRng(`${galaxy.seed}|${key}`);
+  const band = attention(state);
   const { risk } = laneRisk(from, to, state);
   if (!chance(rng, risk)) return null;
 
-  const kesh = to.raceId === 'kesh' || from.raceId === 'kesh';
-  const strength = randInt(rng, 1, 3) + (cargoValue(state) > 1500 ? 1 : 0);
+  // At the top of the ladder the law goes looking for you off its own lanes:
+  // a captain worth this much is worth the fuel.
+  const hunted = chance(rng, band.id === 'hunted' ? 0.35 : 0);
+  const kesh = to.raceId === 'kesh' || from.raceId === 'kesh' || hunted;
+  const strength = Math.min(4, randInt(rng, 1, 3) + band.strength);
 
   return {
     key,
@@ -152,7 +182,8 @@ function escapeChance(state, enc) {
   const p = TUNING.escapeBase
     - enc.strength * TUNING.escapePerStrength
     - cargoUnits(state) * TUNING.escapePerUnit
-    + state.hull * TUNING.escapePerHull;
+    + state.hull * TUNING.escapePerHull
+    - attention(state).escape;
   return Math.max(TUNING.escapeFloor, Math.min(TUNING.escapeCeil, p));
 }
 

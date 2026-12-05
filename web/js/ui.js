@@ -2,8 +2,8 @@
 // here mutates the galaxy.
 
 import { GOOD_BY_ID } from './data.js';
-import { cargoValue, laneRisk, terms } from './encounters.js';
-import { hasPermit, PERMIT_TRUST } from './galaxy.js';
+import { attention, cargoValue, laneRisk, terms } from './encounters.js';
+import { hasPermit, PERMIT_TRUST, RETIRE_STAKE } from './galaxy.js';
 import { buyersOf, cargoFree, cargoTotal, portrait } from './market.js';
 
 const esc = (value) => String(value).replace(/[&<>"']/g, (c) => ({
@@ -60,6 +60,16 @@ export function renderTop(state) {
   cargo.textContent = `${cargoTotal(state)}/${state.cargoCap}`;
   cargo.classList.toggle('warn', cargoFree(state) === 0);
   system.textContent = state.galaxy ? state.current().name : '—';
+
+  // How hard the frontier is leaning on you, which is a function of what the
+  // run is worth — so it climbs on its own as the hold fills up.
+  const att = document.getElementById('stat-attention');
+  if (att) {
+    const band = attention(state);
+    att.textContent = band.label;
+    att.className = `band band-${band.id}`;
+    att.title = band.note;
+  }
 }
 
 // ---------------------------------------------------------------- chart
@@ -213,6 +223,18 @@ export function renderDossier(state) {
   const pane = document.getElementById('pane-right');
   if (!pane) return;
 
+  // A retired run has no business offering lanes: the whole pane is the note
+  // on the door.
+  if (state.retired) {
+    paint('pane-right', `
+      <div class="dossier-title">
+        <h2>${esc(state.retired.systemName)}</h2>
+        <span class="tag tag-station">CLOSED</span>
+      </div>
+      <p class="lede">The licence is handed back. No board to trade with, no lane worth the fuel, and nothing left aboard to sell.</p>`);
+    return;
+  }
+
   const galaxy = state.galaxy;
   const current = state.current();
   const system = galaxy.systems.find((s) => s.id === state.selectedId) || current;
@@ -278,6 +300,19 @@ export function renderDossier(state) {
     travel += '<button class="btn btn-small" data-action="distress" style="border-color:var(--red);color:var(--red)">DISTRESS CALL</button>';
   }
 
+  // The endgame, stated only where it can actually be reached: a homeworld that
+  // has let you down is the one place a licence can be handed back.
+  let retireNote = '';
+  if (isCurrent && system.gated && permitted) {
+    const short = RETIRE_STAKE - state.credits;
+    retireNote = short > 0
+      ? `<div class="retire-note">The board here would take a licence from a captain with <b>${amount(RETIRE_STAKE)} CR</b> clear. You are <b>${amount(short)} CR</b> short.</div>`
+      : `<div class="retire-note retire-ready">
+           <span>You could stop here: <b>${amount(state.credits)} CR</b> clear, and the board would take the hull and the licence without a word.</span>
+           <button class="btn btn-primary" data-action="retire">RETIRE</button>
+         </div>`;
+  }
+
   const fuelNote = system.hasScoop
     ? '<p class="lede" style="color:var(--amber)">Gas giant present — fuel can be scooped here without a station.</p>'
     : '';
@@ -315,6 +350,7 @@ export function renderDossier(state) {
     ${trafficNote}
 
     <div class="actions">${travel}</div>
+    ${retireNote}
   `);
 
   // Selecting a different system should start its dossier at the top, but
@@ -466,6 +502,34 @@ export function renderEncounter(state) {
     </div>`);
 }
 
+// ---------------------------------------------------------------- retirement
+
+export function renderRetired(state) {
+  const run = state.retired;
+  if (!run) {
+    paint('retired-body', '');
+    return;
+  }
+  const { record } = run;
+  paint('retired-body', `
+    <p class="lede retired-lede">You brought <b>${amount(run.credits)} CR</b> into ${esc(run.systemName)} and did not undock again. ${esc(run.raceName)} takes the licence, the hull and the charts. Behind you, a seam is still worked out and a board still wants six units of something.</p>
+    <div class="kv"><span>Seed</span><b>${esc(run.seed)}</b></div>
+    <div class="kv"><span>Jumps flown</span><b>${run.jumps}</b></div>
+    <div class="kv"><span>Credits clear</span><b style="color:var(--green)">${amount(run.credits)} CR</b></div>
+    <div class="kv"><span>Interdictions</span><b>${run.encounters}</b></div>
+    <div class="kv"><span>Hull at the end</span><b>${run.hull}</b></div>
+    <div class="kv"><span>Best trust</span><b>${run.trust}</b></div>
+    <div class="record">
+      <span class="record-tag">${record.beat ? 'NEW BEST ON THIS SEED' : 'BEST ON THIS SEED'}</span>
+      <b>${amount(record.best.credits)} CR in ${record.best.jumps} jumps</b>
+      ${record.previous && record.beat ? `<em>was ${amount(record.previous.credits)} CR in ${record.previous.jumps}</em>` : ''}
+    </div>
+    <div class="actions">
+      <button class="btn btn-primary" data-action="again">FLY ${esc(run.seed)} AGAIN</button>
+      <button class="btn" data-action="newseed">NEW SEED</button>
+    </div>`);
+}
+
 // ---------------------------------------------------------------- log
 
 export function renderLog(state) {
@@ -483,11 +547,13 @@ export function render(state) {
   renderDossier(state);
   renderMarket(state);
   renderEncounter(state);
+  renderRetired(state);
   renderLog(state);
 
   document.getElementById('map-view').hidden = state.view !== 'chart';
   document.getElementById('market-view').hidden = state.view !== 'market';
   document.getElementById('encounter-view').hidden = state.view !== 'encounter';
+  document.getElementById('retired-view').hidden = state.view !== 'retired';
   const seedInput = document.getElementById('seed-input');
   if (seedInput && document.activeElement !== seedInput) seedInput.value = state.galaxy.seed;
 }

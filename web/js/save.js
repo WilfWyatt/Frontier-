@@ -23,6 +23,8 @@ export function saveRun(state) {
       seq: state.seq,
       log: state.log,
       encounter: state.encounter,
+      encounters: state.encounters,
+      retired: state.retired,
       galaxy: state.galaxy,
     }));
   } catch {

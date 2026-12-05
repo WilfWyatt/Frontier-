@@ -2,9 +2,10 @@
 // actions, and hands the result to the renderer.
 
 import { GOOD_BY_ID } from './data.js';
-import { breakForIt, maybeAmbush, openFire, payOff } from './encounters.js';
-import { generateGalaxy, hasPermit, raceForSystem } from './galaxy.js';
+import { attention, attentionRank, breakForIt, maybeAmbush, openFire, payOff } from './encounters.js';
+import { generateGalaxy, hasPermit, raceForSystem, RETIRE_STAKE } from './galaxy.js';
 import { cargoFree, portrait, trade } from './market.js';
+import { recordRun } from './records.js';
 import { loadRun, saveRun } from './save.js';
 import { render } from './ui.js';
 
@@ -36,6 +37,9 @@ const state = {
   jumps: 0,
   encounter: null,
   commission: null,
+  encounters: 0,
+  attentionId: null,
+  retired: null,
 };
 
 state.current = () => state.galaxy.systems.find((s) => s.id === state.currentId);
@@ -43,9 +47,23 @@ state.current = () => state.galaxy.systems.find((s) => s.id === state.currentId)
 // Every change paints and then saves, through one place, so what a refresh
 // resumes is exactly what is on screen.
 const draw = () => {
+  watchAttention();
   render(state);
   saveRun(state);
 };
+
+// The frontier prices you by what you are worth, so a band change is an event
+// and gets said once. The first draw only records where the run stands, which
+// is also what keeps a resumed save from announcing itself on every refresh.
+function watchAttention() {
+  const band = attention(state);
+  const previous = state.attentionId;
+  if (previous === band.id) return;
+  state.attentionId = band.id;
+  if (previous === null) return;
+  if (attentionRank(band.id) <= attentionRank(previous)) return;
+  log(`Attention: ${band.label} — ${band.note}.`, band.id === 'hunted' ? 'bad' : 'info');
+}
 
 // Stranded means: no station, no gas giant, and not enough fuel to take any
 // lane out. That is the one state the game must never leave you in.
@@ -90,6 +108,9 @@ function newGalaxy(seed) {
   state.jumps = 0;
   state.encounter = null;
   state.commission = null;
+  state.encounters = 0;
+  state.attentionId = null;
+  state.retired = null;
 
   const systems = state.galaxy.systems;
   const start = systems.find((s) => s.raceId === 'drift' && s.station)
@@ -161,6 +182,7 @@ function resolveEncounter(resolve) {
   const report = resolve(state, encounter);
   state.encounter = null;
   state.view = 'chart';
+  state.encounters += 1;
   log(report.text, report.tone);
   draw();
 }
@@ -416,6 +438,37 @@ function deliverCommission() {
   draw();
 }
 
+// The end of a run. A homeworld that has let you down and enough credits that
+// stopping is a choice, not a wreck — the two halves of the arc, checked
+// together, so the licence is only ever handed back to a captain who arrived.
+function retire() {
+  if (state.encounter) return fail('Settle the interception first.');
+  const system = state.current();
+  if (!system.gated) return fail('Retirement is a homeworld formality. There is no board here to take a licence.');
+  if (!hasPermit(state.galaxy, system)) {
+    return fail(`${system.raceName} has not cleared you for landfall, let alone retirement.`);
+  }
+  if (state.credits < RETIRE_STAKE) {
+    return fail(`The board wants ${RETIRE_STAKE} CR clear to take the licence. You have ${Math.round(state.credits)}.`);
+  }
+
+  const record = recordRun(state.seed, { credits: state.credits, jumps: state.jumps });
+  state.retired = {
+    seed: state.seed,
+    credits: Math.round(state.credits),
+    jumps: state.jumps,
+    hull: state.hull,
+    encounters: state.encounters,
+    trust: Math.max(...state.galaxy.races.map((r) => r.trust)),
+    systemName: system.name,
+    raceName: system.raceName,
+    record,
+  };
+  state.view = 'retired';
+  log(`Retired at ${system.name}. ${Math.round(state.credits)} CR clear and ${state.jumps} jumps flown. The board takes the licence.`, 'good');
+  draw();
+}
+
 function regenerate() {
   const input = document.getElementById('seed-input');
   const raw = (input && input.value.trim()) || DEFAULT_SEED;
@@ -451,6 +504,9 @@ function activate(element) {
     case 'pay': resolveEncounter(payOff); break;
     case 'fight': resolveEncounter(openFire); break;
     case 'run': resolveEncounter(breakForIt); break;
+    case 'retire': retire(); break;
+    case 'again': newGalaxy(state.seed); break;
+    case 'newseed': randomise(); break;
     case 'regen': regenerate(); break;
     case 'randomise': randomise(); break;
     default: break;
@@ -510,7 +566,12 @@ function resume(run) {
   state.log = run.log || [];
   state.seq = run.seq || 0;
   state.encounter = run.encounter || null;
+  state.encounters = run.encounters || 0;
+  state.retired = run.retired || null;
+  // Silent on the first paint: a resumed run should not announce its band.
+  state.attentionId = null;
   state.view = ['chart', 'market', 'encounter'].includes(run.view) ? run.view : 'chart';
+  if (state.retired) state.view = 'retired';
   // The commission lives inside the generated record, so it is re-linked by
   // status rather than duplicated in the save. Its clock comes back with it.
   state.commission = state.galaxy.systems.map((s) => s.commission).find((c) => c && c.status === 'active') || null;

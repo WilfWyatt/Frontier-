@@ -343,6 +343,12 @@ export function raceForSystem(galaxy, system) {
 // homeworld. Nothing else in the slice asks you to be reliable twice.
 export const PERMIT_TRUST = 6;
 
+// What it takes to hand the licence back: enough credits that stopping is a
+// choice. Sized against the income a run actually makes — a worked-out relic
+// seam is worth about 2,000, a commission about 750 — so this is five or six
+// good trips, not a grind.
+export const RETIRE_STAKE = 8000;
+
 export function hasPermit(galaxy, system) {
   if (!system || !system.gated) return true;
   const race = raceForSystem(galaxy, system);
