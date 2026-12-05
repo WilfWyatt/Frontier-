@@ -5,6 +5,7 @@ import { GOOD_BY_ID } from './data.js';
 import { breakForIt, maybeAmbush, openFire, payOff } from './encounters.js';
 import { generateGalaxy, hasPermit, raceForSystem } from './galaxy.js';
 import { cargoFree, portrait, trade } from './market.js';
+import { loadRun, saveRun } from './save.js';
 import { render } from './ui.js';
 
 const START_CREDITS = 1400;
@@ -39,6 +40,13 @@ const state = {
 
 state.current = () => state.galaxy.systems.find((s) => s.id === state.currentId);
 
+// Every change paints and then saves, through one place, so what a refresh
+// resumes is exactly what is on screen.
+const draw = () => {
+  render(state);
+  saveRun(state);
+};
+
 // Stranded means: no station, no gas giant, and not enough fuel to take any
 // lane out. That is the one state the game must never leave you in.
 state.stranded = () => {
@@ -60,7 +68,7 @@ function log(text, tone = 'info') {
 // than a log/render/return triple copied through a dozen branches.
 function fail(text) {
   log(text, 'bad');
-  render(state);
+  draw();
 }
 
 // ---------------------------------------------------------------- galaxy
@@ -99,14 +107,14 @@ function newGalaxy(seed) {
   if (location.hash !== `#seed=${encodeURIComponent(seed)}`) {
     history.replaceState(null, '', `#seed=${encodeURIComponent(seed)}`);
   }
-  render(state);
+  draw();
 }
 
 // ---------------------------------------------------------------- actions
 
 function select(id) {
   state.selectedId = id;
-  render(state);
+  draw();
 }
 
 function jump(id) {
@@ -142,7 +150,7 @@ function jump(id) {
     state.view = 'encounter';
     log(`${ambush.name} intercept you in ${to.name}.`, 'bad');
   }
-  render(state);
+  draw();
 }
 
 // An interdiction is resolved in one step: the choice is the decision, so
@@ -154,7 +162,7 @@ function resolveEncounter(resolve) {
   state.encounter = null;
   state.view = 'chart';
   log(report.text, report.tone);
-  render(state);
+  draw();
 }
 
 // On a stacked (narrow) layout the trade table sits above the dossier, so
@@ -173,13 +181,13 @@ function dock() {
   system.visited = true;
   state.view = 'market';
   log(`Docked at ${system.name}. Demand board read, prices live.`, 'info');
-  render(state);
+  draw();
   revealLeftPane();
 }
 
 function chart() {
   state.view = 'chart';
-  render(state);
+  draw();
   revealLeftPane();
 }
 
@@ -200,7 +208,7 @@ function scan(planetId) {
     ? planet.resources.map((r) => `${GOOD_BY_ID[r.goodId].name} ${r.remaining}`).join(', ')
     : 'no extractable deposits';
   log(`Scanned ${planet.name}: ${planet.typeLabel.toLowerCase()}, ${planet.atmosphere.toLowerCase()} atmosphere. ${found}.`, 'info');
-  render(state);
+  draw();
 }
 
 function sweep() {
@@ -210,7 +218,7 @@ function sweep() {
   if (!fresh.length) return fail('Every body in this system is already surveyed.');
   for (const planet of fresh) planet.scanned = true;
   log(`Sensor sweep in ${system.name}: ${fresh.length} bod${fresh.length === 1 ? 'y' : 'ies'} surveyed.`, 'good');
-  render(state);
+  draw();
 }
 
 function mine(planetId, goodId) {
@@ -237,7 +245,7 @@ function mine(planetId, goodId) {
     planet.hazard > 0 ? 'info' : 'good',
   );
   if (deposit.remaining === 0) log(`${planet.name}: ${good.name} seam exhausted.`, 'bad');
-  render(state);
+  draw();
 }
 
 function buy(goodId, qty) {
@@ -254,7 +262,7 @@ function buy(goodId, qty) {
   const walk = walked(report);
   log(`Bought ${report.units} ${report.good} ${walk} — ${report.total} CR.`, 'info');
   if (report.units < qty) log('Stopped early: out of credits, stock or hold space.', 'bad');
-  render(state);
+  draw();
 }
 
 function sell(goodId, qty) {
@@ -277,7 +285,7 @@ function sell(goodId, qty) {
     note = ` ${race.short} already makes this. Bad price, as expected.`;
   }
   log(`Sold ${report.units} ${report.good} ${walk} — +${report.total} CR.${note}`, tone);
-  render(state);
+  draw();
 }
 
 // "12→9" is the point of the trade: the price walked because you moved the
@@ -297,7 +305,7 @@ function refuel() {
   if (system.hasScoop) {
     state.fuel = FUEL_MAX;
     log('Scooped a full load out of the gas giant. No charge, no station, no questions.', 'good');
-    render(state);
+    draw();
     return;
   }
   if (!system.station) return fail('No station and no gas giant. Nothing here to refuel from.');
@@ -308,7 +316,7 @@ function refuel() {
   state.credits -= units * REFUEL_PRICE;
   state.fuel += units;
   log(`Refuelled ${units}% for ${units * REFUEL_PRICE} CR.`, 'info');
-  render(state);
+  draw();
 }
 
 function repair() {
@@ -320,7 +328,7 @@ function repair() {
   state.credits -= points * REPAIR_PRICE;
   state.hull += points;
   log(`Patched ${points} hull for ${points * REPAIR_PRICE} CR.`, 'info');
-  render(state);
+  draw();
 }
 
 function nearestStation(fromId) {
@@ -354,7 +362,7 @@ function distress() {
   state.selectedId = target.id;
   state.view = 'chart';
   log(`A hauler answers out of ${target.name}. ${DISTRESS_COST} CR and ${jettisoned} units of cargo to be towed clear.`, 'bad');
-  render(state);
+  draw();
 }
 
 // ---------------------------------------------------------------- commission
@@ -383,7 +391,7 @@ function acceptCommission() {
   comm.stationName = system.name;
   state.commission = comm;
   log(`Commission taken: ${comm.qty} ${GOOD_BY_ID[comm.goodId].name} to ${system.name} inside ${comm.window} jumps.`, 'good');
-  render(state);
+  draw();
 }
 
 function deliverCommission() {
@@ -405,7 +413,7 @@ function deliverCommission() {
   const race = raceForSystem(state.galaxy, system);
   if (race) race.trust += 2;
   log(`Commission met. ${comm.reward} CR from ${system.raceName}, and they will remember it.`, 'good');
-  render(state);
+  draw();
 }
 
 function regenerate() {
@@ -479,15 +487,49 @@ if (seedInput) {
 
 function seedFromHash() {
   const match = /seed=([^&]+)/.exec(location.hash);
-  if (!match) return DEFAULT_SEED;
+  if (!match) return null;
   try {
-    return decodeURIComponent(match[1]) || DEFAULT_SEED;
+    return decodeURIComponent(match[1]) || null;
   } catch {
-    return DEFAULT_SEED;
+    return null;
   }
 }
 
-newGalaxy(seedFromHash());
+function resume(run) {
+  state.galaxy = run.galaxy;
+  state.seed = run.seed;
+  state.credits = run.credits;
+  state.fuel = run.fuel;
+  state.hull = run.hull;
+  state.hullMax = run.hullMax;
+  state.cargo = run.cargo || {};
+  state.cargoCap = run.cargoCap;
+  state.jumps = run.jumps;
+  state.currentId = run.currentId;
+  state.selectedId = run.selectedId;
+  state.log = run.log || [];
+  state.seq = run.seq || 0;
+  state.encounter = run.encounter || null;
+  state.view = ['chart', 'market', 'encounter'].includes(run.view) ? run.view : 'chart';
+  // The commission lives inside the generated record, so it is re-linked by
+  // status rather than duplicated in the save. Its clock comes back with it.
+  state.commission = state.galaxy.systems.map((s) => s.commission).find((c) => c && c.status === 'active') || null;
+
+  if (location.hash !== `#seed=${encodeURIComponent(run.seed)}`) {
+    history.replaceState(null, '', `#seed=${encodeURIComponent(run.seed)}`);
+  }
+  draw();
+}
+
+// A save resumes unless the link names a different galaxy, so opening a shared
+// seed still starts that galaxy from the beginning.
+const saved = loadRun();
+const wanted = seedFromHash();
+if (saved && (!wanted || wanted === saved.seed) && saved.galaxy.systems.some((s) => s.id === saved.currentId)) {
+  resume(saved);
+} else {
+  newGalaxy(wanted || DEFAULT_SEED);
+}
 
 // Exposed so the slice can be poked at from the console during review.
 window.FRONTIER = { state, newGalaxy, GOOD_BY_ID, render };

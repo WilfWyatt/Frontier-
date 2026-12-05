@@ -18,6 +18,44 @@ const PATROL_LINES = [
   'A Kesh gunship hails once. The second message is a targeting tone.',
 ];
 
+// Every balance number in one place, so a change can be measured rather than
+// guessed at. `terms()` shows these to the player and the resolutions apply
+// them, so the card cannot promise something the fight does not do.
+export const TUNING = {
+  tollBase: 90,
+  tollPerStrength: 50,
+  tollPerValue: 0.15,
+  leanTollBase: 80,
+  leanTollPerStrength: 40,
+  extortBase: 1,
+  extortPerUnit: 0.08,
+  escapeBase: 0.86,
+  escapePerStrength: 0.1,
+  escapePerUnit: 0.028,
+  escapePerHull: 0.0016,
+  escapeFloor: 0.18,
+  escapeCeil: 0.9,
+  failHullBase: 9,
+  failHullPerStrength: 3,
+  grabCap: 5,
+  grabDivisor: 2,
+  runFuelBase: 8,
+  runFuelPerStrength: 2,
+  runHullBase: 2,
+  runHullPerStrength: 1,
+  winBase: 0.35,
+  winPerHull: 1 / 220,
+  winPerStrength: 0.1,
+  salvageBase: 65,
+  salvagePerStrength: 65,
+  fightHullBase: 4,
+  fightHullPerStrength: 2,
+  lossHullBase: 10,
+  lossHullPerStrength: 4,
+  lossShare: 0.55,
+  lossCap: 8,
+};
+
 export function cargoUnits(state) {
   return Object.values(state.cargo).reduce((a, b) => a + b, 0);
 }
@@ -56,11 +94,7 @@ export function maybeAmbush(state, galaxy, from, to) {
   if (!chance(rng, risk)) return null;
 
   const kesh = to.raceId === 'kesh' || from.raceId === 'kesh';
-  const value = cargoValue(state);
-  const strength = randInt(rng, 1, 3) + (value > 1500 ? 1 : 0);
-  // A patrol is a shakedown, not a parking fee: the toll is priced off what
-  // they can see in your hold, so a rich hull cannot buy its way past cheaply.
-  const toll = 90 + strength * 50 + Math.round(value * 0.15);
+  const strength = randInt(rng, 1, 3) + (cargoValue(state) > 1500 ? 1 : 0);
 
   return {
     key,
@@ -69,40 +103,57 @@ export function maybeAmbush(state, galaxy, from, to) {
     name: kesh ? 'Kesh outriders' : 'Raiders',
     strength,
     line: pick(rng, kesh ? PATROL_LINES : RAIDER_LINES),
-    demand: kesh ? { credits: toll } : extortion(state, strength),
+    demand: demandFor(state, strength, kesh),
   };
 }
 
-function extortion(state, strength) {
-  const held = GOODS.filter((g) => (state.cargo[g.id] || 0) > 0).sort((a, b) => b.base - a.base);
-  if (!held.length) return { credits: 80 + strength * 40 };
-  const best = held[0];
-  return { goodId: best.id, qty: Math.min(state.cargo[best.id], 1 + strength) };
+// What they want. A patrol is a shakedown priced off what they can see; raiders
+// take a share of the hold itself, so a full hull is asked for more than a light
+// one and paying stays in proportion to what is at risk.
+export function demandFor(state, strength, kesh) {
+  if (kesh) {
+    return {
+      credits: TUNING.tollBase
+        + strength * TUNING.tollPerStrength
+        + Math.round(cargoValue(state) * TUNING.tollPerValue),
+    };
+  }
+  const best = bestHold(state);
+  if (!best) return { credits: TUNING.leanTollBase + strength * TUNING.leanTollPerStrength };
+  const share = Math.round(cargoUnits(state) * TUNING.extortPerUnit);
+  return { goodId: best.id, qty: Math.min(state.cargo[best.id], TUNING.extortBase + strength + share) };
 }
 
-// What a loss actually costs out of the hold: half of it, up to six units, from
-// the most valuable good aboard.
+function bestHold(state) {
+  return GOODS.filter((g) => (state.cargo[g.id] || 0) > 0).sort((a, b) => b.base - a.base)[0] || null;
+}
+
+// What a loss takes out of the hold. A big hold loses more of itself, so
+// fighting is a cheap gamble only when there is little to lose.
 function holdLoss(state) {
-  const best = GOODS.filter((g) => (state.cargo[g.id] || 0) > 0).sort((a, b) => b.base - a.base)[0];
-  return best
-    ? { good: best, qty: Math.min(6, Math.ceil(cargoUnits(state) / 2), state.cargo[best.id]) }
-    : null;
+  const best = bestHold(state);
+  if (!best) return null;
+  const share = Math.ceil(cargoUnits(state) * TUNING.lossShare);
+  return { good: best, qty: Math.min(TUNING.lossCap, share, state.cargo[best.id]) };
 }
 
-// A failed run is a grapple, not a mauling: a light grab from the same hold.
+// A failed run is a grapple, not a mauling: a lighter grab from the same hold.
 function grabLoss(state) {
-  const best = GOODS.filter((g) => (state.cargo[g.id] || 0) > 0).sort((a, b) => b.base - a.base)[0];
-  return best
-    ? { good: best, qty: Math.min(3, Math.ceil(cargoUnits(state) / 3), state.cargo[best.id]) }
-    : null;
+  const best = bestHold(state);
+  if (!best) return null;
+  const share = Math.ceil(cargoUnits(state) / TUNING.grabDivisor);
+  return { good: best, qty: Math.min(TUNING.grabCap, share, state.cargo[best.id]) };
 }
 
 // Running is the cheap option only while you are light. A loaded hold takes
 // longer to spool up, so the escape is a bet: it costs fuel either way, and
 // being caught costs more hull and part of the cargo that slowed you down.
 function escapeChance(state, enc) {
-  const p = 0.88 - enc.strength * 0.09 - cargoUnits(state) * 0.022 + state.hull / 600;
-  return Math.max(0.2, Math.min(0.92, p));
+  const p = TUNING.escapeBase
+    - enc.strength * TUNING.escapePerStrength
+    - cargoUnits(state) * TUNING.escapePerUnit
+    + state.hull * TUNING.escapePerHull;
+  return Math.max(TUNING.escapeFloor, Math.min(TUNING.escapeCeil, p));
 }
 
 function escapeLabel(state, enc) {
@@ -112,8 +163,20 @@ function escapeLabel(state, enc) {
   return 'they will catch you';
 }
 
-// Every number the player is shown, and the same numbers the resolution uses,
-// so the card can never promise something the fight does not do.
+function winChance(state, enc) {
+  const p = TUNING.winBase + state.hull * TUNING.winPerHull - enc.strength * TUNING.winPerStrength;
+  return Math.max(0.08, Math.min(0.9, p));
+}
+
+function oddsLabel(state, enc) {
+  const p = winChance(state, enc);
+  if (p > 0.65) return 'you have the edge';
+  if (p > 0.45) return 'close to even';
+  return 'they are heavier than you';
+}
+
+// Every number the player is shown: what paying, fighting and running cost, so
+// the card is a decision instead of a dice show.
 export function terms(state, enc) {
   return {
     hold: holdLoss(state),
@@ -122,26 +185,15 @@ export function terms(state, enc) {
       : `${enc.demand.qty} ${GOOD_BY_ID[enc.demand.goodId].name}`,
     canPay: enc.demand.credits ? state.credits >= enc.demand.credits : true,
     odds: oddsLabel(state, enc),
-    salvage: 60 + enc.strength * 60,
-    winHull: 4 + enc.strength * 2,
-    lossHull: 10 + enc.strength * 4,
-    runFuel: 8 + enc.strength * 2,
-    runHull: 2 + enc.strength,
+    salvage: TUNING.salvageBase + enc.strength * TUNING.salvagePerStrength,
+    winHull: TUNING.fightHullBase + enc.strength * TUNING.fightHullPerStrength,
+    lossHull: TUNING.lossHullBase + enc.strength * TUNING.lossHullPerStrength,
+    runFuel: TUNING.runFuelBase + enc.strength * TUNING.runFuelPerStrength,
+    runHull: TUNING.runHullBase + enc.strength * TUNING.runHullPerStrength,
     escape: escapeLabel(state, enc),
-    failHull: 8 + enc.strength * 3,
+    failHull: TUNING.failHullBase + enc.strength * TUNING.failHullPerStrength,
     grab: grabLoss(state),
   };
-}
-
-function winChance(state, enc) {
-  return Math.max(0.08, Math.min(0.9, 0.35 + state.hull / 220 - enc.strength * 0.1));
-}
-
-function oddsLabel(state, enc) {
-  const p = winChance(state, enc);
-  if (p > 0.65) return 'you have the edge';
-  if (p > 0.45) return 'close to even';
-  return 'they are heavier than you';
 }
 
 function takeCargo(state, goodId, qty) {
